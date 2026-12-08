@@ -9,6 +9,11 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:vibration/vibration.dart';
 
+/// Testing switch: flutter run --dart-define=RAILGUARD_MUTE=true silences the
+/// beep, the STOP alarm and vibration. On-screen alerts still show. Off by
+/// default: a real build always sounds its alarms.
+const alarmsMuted = bool.fromEnvironment('RAILGUARD_MUTE');
+
 class Alarm {
   final _beep = AudioPlayer();
   final _alarm = AudioPlayer();
@@ -35,6 +40,7 @@ class Alarm {
   }
 
   Future<void> caution() async {
+    if (alarmsMuted) return;
     try {
       await _beep.stop();
       await _beep.play(AssetSource('sounds/beep.wav'));
@@ -47,6 +53,7 @@ class Alarm {
   Future<void> startStop() async {
     if (_ringing) return;
     _ringing = true;
+    if (alarmsMuted) return; // screen still shows STOP; no sound or vibration
     try {
       await _alarm.play(AssetSource('sounds/alarm.wav')); // loops (ReleaseMode.loop)
     } catch (e) {

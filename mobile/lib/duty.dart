@@ -24,8 +24,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 const _dutyKey = 'railguard.duty.v1';
 
-/// Metres the train must move before the next position update.
+/// Metres the train must move before the next position update (off duty).
 const _distanceFilterM = 5;
+
+/// On duty there is no distance filter: a fix arrives every [_dutyInterval]
+/// even while the train stands still. The bubble judges how much "clear" is
+/// worth by the age of the last fix; with a distance filter a standing train
+/// gets no fixes and would show POSITION LOST at every station. Firestore is
+/// not flooded: uploads have their own gate (10 m moved or 30 s).
+const _dutyInterval = Duration(seconds: 3);
 
 enum DutyState { onDuty, offDuty }
 
@@ -70,7 +77,8 @@ LocationSettings dutyLocationSettings({
   if (defaultTargetPlatform == TargetPlatform.android) {
     return AndroidSettings(
       accuracy: LocationAccuracy.high,
-      distanceFilter: _distanceFilterM,
+      distanceFilter: 0,
+      intervalDuration: _dutyInterval,
       // Without the wake lock Android suspends the stream when the screen
       // sleeps, which on a long run is most of the journey.
       foregroundNotificationConfig: ForegroundNotificationConfig(
@@ -88,7 +96,7 @@ LocationSettings dutyLocationSettings({
   if (defaultTargetPlatform == TargetPlatform.iOS) {
     return AppleSettings(
       accuracy: LocationAccuracy.high,
-      distanceFilter: _distanceFilterM,
+      distanceFilter: 0,   // see _dutyInterval: fixes keep coming while standing
       allowBackgroundLocationUpdates: true,
       // The blue bar: the driver can see at a glance that location is live.
       showBackgroundLocationIndicator: true,

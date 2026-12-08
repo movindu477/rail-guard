@@ -45,6 +45,8 @@ dependencies:
   google_maps_flutter: ^2.18.1
   vibration: ^3.2.1
   shared_preferences: ^2.5.0   # driver registration kept on the phone
+  flutter_overlay_window: ^1.0.2
+  android_intent_plus: ^6.1.0
 
 dev_dependencies:
   flutter_test:

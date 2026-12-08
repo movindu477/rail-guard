@@ -13,6 +13,12 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- The floating bubble. A driver who leaves the app mid-journey keeps
+         reporting their position (duty.dart) but would see nothing; this is
+         the only warning that reaches them. Android grants it from a settings
+         screen, not a dialogue, so the app has to send the driver there. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <application
         android:label="RailGuard"
@@ -44,6 +50,18 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- flutter_overlay_window's service is not merged in automatically,
+             so showOverlay() fails with "Unable to start service ... not
+             found" and the driver silently gets no bubble. specialUse is
+             required from targetSdk 34; on API 33 it is ignored. -->
+        <service
+            android:name="flutter.overlay.window.flutter_overlay_window.OverlayService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Shows rail hazard warnings over other apps while the driver is on duty." />
+        </service>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

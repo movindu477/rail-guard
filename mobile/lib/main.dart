@@ -10,13 +10,16 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import 'account.dart';
 import 'alarm.dart';
+import 'bubble.dart';
 import 'driver.dart';
 import 'duty.dart';
 import 'l10n/app_localizations.dart';
@@ -34,6 +37,16 @@ import 'ui/splash.dart';
 import 'ui/stop_alert.dart';
 import 'ui/theme.dart';
 import 'warning.dart';
+
+/// Entry point for the floating bubble. It runs in a SEPARATE Flutter engine
+/// from the app below: no shared state, no Firestore listener of its own. The
+/// app pushes it snapshots; see lib/bubble.dart. flutter_overlay_window looks
+/// for a top-level function with exactly this name.
+@pragma("vm:entry-point")
+void overlayMain() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const BubbleApp());
+}
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -119,6 +132,12 @@ String get unitId => driver.unitId;
 /// How often the train position is sent to Firestore.
 const positionUploadInterval = Duration(seconds: 5);
 
+/// Test only. With --dart-define=RG_PAUSE_PUSHES=true the app stops pushing
+/// to the bubble 30 s after going on duty, so the NO DATA state can be
+/// exercised. Never true in a release build; there is no way to set it from
+/// inside the app.
+const _pausePushesForTest = bool.fromEnvironment('RG_PAUSE_PUSHES') && kDebugMode;
+
 class HomeScreen extends StatefulWidget {
   final VoidCallback? onSignOut;
   const HomeScreen({super.key, this.onSignOut});
@@ -136,6 +155,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _gpsStarting = false;
   String? _gpsProblem = 'GPS starting…'; // why there is no usable fix, if any
   DutyState _duty = DutyState.onDuty; // position is shared only while on duty
+  DateTime? _onDutySince; // when duty last went on; null off duty (test hook only)
   bool _backgroundAllowed = false;    // "Allow all the time" granted?
 
   // Hazards and alerts
@@ -222,6 +242,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && !simMode) _startGps();
+    // The bubble is the only warning a driver gets once the app is not in
+    // front. It follows duty, not the app: off duty nothing is shown, because
+    // off duty nothing is being reported either.
+    if (state == AppLifecycleState.paused) {
+      if (_duty.isOn) _showBubble();
+    } else if (state == AppLifecycleState.resumed) {
+      _hideBubble();
+    }
   }
 
   @override
@@ -317,6 +345,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _lastHeading = usableHeading(pos.heading, pos.speed) ?? _lastHeading;
     });
     if (firstFix) _uploadPosition();
+    // _updateWarning() also pushes the bubble, so every real fix reaches it.
+    // (The 15 s re-check pushes too, so the bubble's "app not responding"
+    // only means the app went mute while its process lives. The fix time travels in the snapshot, and
+    // on duty a fix arrives every few seconds even when standing (duty.dart),
+    // so the bubble's position age is a real measure of GPS health.)
     _updateWarning();
     if (_follow || !_centred) _moveTo(LatLng(pos.latitude, pos.longitude));
   }
@@ -706,6 +739,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
     if (!mounted) return;
     setState(() => _ahead = ahead);
+    _pushBubble();   // no-op unless the bubble is showing
     // The alarm rings while an unacknowledged STOP is on screen; it stops by
     // itself if that hazard goes (passed, cleared, expired).
     if (_stopAlert != null) {
@@ -1238,6 +1272,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (!mounted) return;
     setState(() {
       _duty = saved;
+      _onDutySince = saved.isOn ? DateTime.now() : null;
       _backgroundAllowed = granted;
     });
     await _startGps();
@@ -1272,7 +1307,31 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         );
       }
     }
-    setState(() => _duty = next);
+    if (next.isOn) {
+      // Ask once, when going on duty. A driver who refuses keeps a working
+      // app; they just lose the warning after they switch away, and are told
+      // so rather than left to discover it.
+      if (!await _ensureBubblePermission()) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            duration: Duration(seconds: 6),
+            content: Text(
+              'Without "draw over other apps", you will see no warnings once '
+              'you leave RailGuard. Other drivers still see you. Allow it in '
+              'Settings to get the floating alert.',
+            ),
+          ),
+        );
+      }
+    } else {
+      await _hideBubble();
+    }
+    setState(() {
+      if (next.isOn && !_duty.isOn) _onDutySince = DateTime.now();
+      if (!next.isOn) _onDutySince = null;
+      _duty = next;
+    });
     await saveDuty(next);
     await _restartGps();
     if (!mounted) return;
@@ -1324,6 +1383,91 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  // --------------------------------------------------------------- bubble
+
+
+  /// Android grants "draw over other apps" from a settings screen, not a
+  /// dialogue, so this leaves the app. Returns whether it ended up granted.
+  Future<bool> _ensureBubblePermission() async {
+    if (await FlutterOverlayWindow.isPermissionGranted()) return true;
+    await FlutterOverlayWindow.requestPermission();
+    return FlutterOverlayWindow.isPermissionGranted();
+  }
+
+  Future<void> _showBubble() async {
+    if (!await FlutterOverlayWindow.isPermissionGranted()) return;
+    if (await FlutterOverlayWindow.isActive()) return;
+    await FlutterOverlayWindow.showOverlay(
+      // Device pixels, not dp: nearly full width and about 110 dp tall. A
+      // wide, short band reads in one glance and blocks little of the host
+      // app. Still draggable.
+      height: 300,
+      width: 1000,
+      alignment: OverlayAlignment.topRight,
+      flag: OverlayFlag.defaultFlag,          // tappable
+      enableDrag: true,                       // driver moves it anywhere
+      positionGravity: PositionGravity.none,  // and it stays there
+      overlayTitle: 'RailGuard',
+      overlayContent: 'Watching the line',
+      visibility: NotificationVisibility.visibilityPublic,
+    );
+    await _pushBubble();
+  }
+
+  Future<void> _hideBubble() async {
+    if (await FlutterOverlayWindow.isActive()) {
+      await FlutterOverlayWindow.closeOverlay();
+    }
+  }
+
+
+  /// Sends the bubble one snapshot. Called when the hazard picture changes,
+  /// never on a timer: the bubble marks its own data stale after 20 s, so
+  /// silence from here shows as NO DATA rather than being mistaken for
+  /// "all clear".
+  Future<void> _pushBubble() async {
+    // Test hook (debug builds only): go mute 30 s after going on duty, so the
+    // bubble's NO DATA state can be seen with the app's process still alive.
+    final since = _onDutySince;
+    if (_pausePushesForTest &&
+        since != null &&
+        DateTime.now().difference(since) > const Duration(seconds: 30)) {
+      return;
+    }
+    if (!await FlutterOverlayWindow.isActive()) return;
+    final w = _warning;   // already the most urgent
+    final pos = _pos;
+    // The same hazard list the main screen uses; only those that alert
+    // (CAUTION / BRAKE NOW) go on the mini-map, nearest first.
+    final ahead = [
+      for (final a in _ahead)
+        if (a.level == AlertLevel.stop || a.level == AlertLevel.caution)
+          BubbleHazard(
+            lat: a.hazard.latitude,
+            lon: a.hazard.longitude,
+            what: a.hazard.objectType,
+            distanceM: a.distanceM,
+            stop: a.level == AlertLevel.stop,
+          ),
+    ]..sort((x, y) => (x.distanceM ?? double.infinity).compareTo(y.distanceM ?? double.infinity));
+    await FlutterOverlayWindow.shareData(BubbleData(
+      trainLabel: driver.trainNo.isEmpty ? unitId : driver.trainLabel,
+      level: w == null
+          ? null
+          : (w.level == AlertLevel.stop ? 'BRAKE NOW' : 'CAUTION'),
+      what: w?.hazard.objectType,
+      distanceM: w?.distanceM,
+      gpsOk: pos != null && _gpsProblem == null,
+      lat: pos?.latitude,
+      lon: pos?.longitude,
+      headingDeg: pos == null ? null : usableHeading(pos.heading, pos.speed),
+      speedKmh: pos == null || pos.speed < 0 ? null : pos.speed * 3.6,
+      fixAt: pos?.timestamp,
+      ahead: ahead,
+      queued: _pendingReports.count,
+    ).toJsonString());
+  }
+
   Widget _topBar() {
     final pos = _pos;
     final train = driver.trainNo.isEmpty ? unitId : '${driver.trainLabel}  ·  $unitId';
@@ -1335,41 +1479,62 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
       child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           // Tap the name plate to change driver or train: a unit is handed
           // over between drivers without reinstalling the app.
-          GestureDetector(
-            onTap: _editDriver,
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(5, 5, 18, 5),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(32),
-                boxShadow: cardShadow,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _logo(42),
-                  const SizedBox(width: 10),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        driver.driverName.isEmpty ? 'RailGuard' : driver.driverName,
-                        style: TS.title,
+          // Flexible: the plate takes the space the buttons leave and long
+          // names or train details end in "…" instead of pushing the buttons
+          // off the screen.
+          Flexible(
+            child: GestureDetector(
+              onTap: _editDriver,
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(5, 5, 14, 5),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(32),
+                  boxShadow: cardShadow,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _logo(42),
+                    const SizedBox(width: 10),
+                    Flexible(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            driver.driverName.isEmpty ? 'RailGuard' : driver.driverName,
+                            style: TS.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          Text(
+                            subtitle,
+                            style: TS.small,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
                       ),
-                      Text(subtitle, style: TS.small),
-                    ],
-                  ),
-                ],
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
-          const Spacer(),
-          _dutyChip(),
           const SizedBox(width: 8),
-          _roundButton(Icons.notifications_none_rounded, _showList, badge: _fresh().length),
+          // Fixed size on the right: always fully on screen.
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _dutyChip(),
+              const SizedBox(width: 8),
+              _roundButton(Icons.notifications_none_rounded, _showList, badge: _fresh().length),
+            ],
+          ),
         ],
       ),
     );
