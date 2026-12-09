@@ -16,10 +16,13 @@
 /// small snapshot with FlutterOverlayWindow.shareData() whenever something
 /// changes, and the bubble renders whatever it last received.
 ///
-/// What it shows: a three-line status band, read in one glance.
-///   ⚠  BRAKE NOW                 level, with an icon (largest)
-///      Person · 45 m ahead       detail
-///      10005 DOWN · 2 s ago      footer: train, age, queued reports
+/// Layout: a crisp white navigation card with:
+///   - Left vertical current-location dot rail (trailing dot -> glowing
+///     current-location dot + upward heading chevron -> dashed track ahead).
+///   - Status badge (icon + level), detail line, and footer metadata (train,
+///     freshness age, queued reports) over a soft white scrim.
+///   - Full-bleed offline light railway map on the right showing the live blue
+///     track, current-location pointer, and any alerting hazards ahead.
 ///
 /// Trust. Only the ABSENCE of a warning loses value with age; a warning does
 /// not. So hazard levels are shown whatever the age of the data, and "clear"
@@ -35,7 +38,7 @@
 /// Native views cannot render here: the overlay engine has no platform-view
 /// registrar (tried GoogleMap: MissingPluginException on
 /// flutter/platform_views). The drawn rail map below works offline and costs
-/// nothing, and is kept behind [bubbleShowsMiniMap].
+/// nothing.
 library;
 
 import 'dart:async';
@@ -52,10 +55,8 @@ import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 // SharedPreferences), and nothing of that may run in the overlay engine.
 import 'track.dart' show earthRadiusM;
 
-/// The bubble is an information band, not a map. The drawn rail map is kept
-/// because it works offline and cost nothing, but a driver glancing at a
-/// floating box needs the status, not geography.
-const bubbleShowsMiniMap = false;
+/// Whether the floating bubble renders the offline light railway mini-map.
+const bubbleShowsMiniMap = true;
 
 /// Stale after 20 s without a push. This catches the app going mute while
 /// its process lives - a stuck isolate, a hung call, an error in the push
@@ -71,7 +72,7 @@ const clearAgingAfter = Duration(seconds: 15);
 /// ...and becomes POSITION LOST once older than this.
 const positionLostAfter = Duration(seconds: 45);
 
-/// Width of the drawn mini-map view, in metres.
+/// Default width of the drawn mini-map view, in metres.
 const mapWidthM = 800.0;
 
 /// The app's package: must match applicationId in
@@ -211,20 +212,43 @@ class BubbleData {
       });
 }
 
-/// What the band says, its colour and icon. Colour, word and icon always
-/// come from the same row, so they cannot disagree.
+/// What the banner says, its semantic palette and icon. Colour, word and icon
+/// always come from the same row, so they cannot disagree.
 class _Status {
   final String level;
   final String detail;
   final Color colour;
+  final Color badgeBg;
+  final Color badgeFg;
+  final Color badgeBorder;
+  final Color cardBorder;
+  final Color leftTint;
   final IconData icon;
-  const _Status(this.level, this.detail, this.colour, this.icon);
+  final bool urgent;
+
+  const _Status({
+    required this.level,
+    required this.detail,
+    required this.colour,
+    required this.badgeBg,
+    required this.badgeFg,
+    required this.badgeBorder,
+    required this.cardBorder,
+    required this.leftTint,
+    required this.icon,
+    this.urgent = false,
+  });
 }
 
 const _red = Color(0xFFDC2626);
 const _amber = Color(0xFFD97706);
+const _amberDark = Color(0xFFB45309);
 const _green = Color(0xFF15803D);
 const _grey = Color(0xFF52525B);
+const _blue = Color(0xFF2F6BFF);
+const _ink = Color(0xFF0F172A);
+const _inkDim = Color(0xFF475569);
+const _lineBorder = Color(0xFFE2E8F0);
 
 String _ageText(Duration d) {
   final s = d.inSeconds.clamp(0, 1 << 30);
@@ -237,10 +261,10 @@ String _cap(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
 
 /// One rail line as plain (lat, lon) records, with its bounding box so lines
 /// far from the train are skipped without looking at their points.
-class _Line {
+class BubbleRailLine {
   final List<(double, double)> pts;
   final double minLat, maxLat, minLon, maxLon;
-  _Line(this.pts)
+  BubbleRailLine(this.pts)
       : minLat = pts.map((p) => p.$1).reduce(min),
         maxLat = pts.map((p) => p.$1).reduce(max),
         minLon = pts.map((p) => p.$2).reduce(min),
@@ -258,7 +282,7 @@ class _BubbleAppState extends State<BubbleApp> {
   BubbleData _data = const BubbleData();
   StreamSubscription? _sub;
   Timer? _tick;
-  List<_Line>? _lines;
+  List<BubbleRailLine>? _lines;
 
   @override
   void initState() {
@@ -290,10 +314,10 @@ class _BubbleAppState extends State<BubbleApp> {
   Future<void> _loadLines() async {
     try {
       final data = jsonDecode(await rootBundle.loadString('assets/railway_line.json'));
-      final lines = <_Line>[
+      final lines = <BubbleRailLine>[
         for (final line in data['lines'] as List)
           if ((line as List).length >= 2)
-            _Line([
+            BubbleRailLine([
               for (final p in line)
                 ((p[0] as num).toDouble(), (p[1] as num).toDouble()),
             ]),
@@ -311,20 +335,56 @@ class _BubbleAppState extends State<BubbleApp> {
     super.dispose();
   }
 
-  Duration? get _pushAge => _data.at == null ? null : DateTime.now().difference(_data.at!);
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        fontFamily: 'Poppins',
+        brightness: Brightness.light,
+      ),
+      home: Material(
+        color: Colors.transparent,
+        child: BubbleCard(
+          data: _data,
+          now: DateTime.now(),
+          lines: _lines ?? const [],
+          onTap: _openApp,
+        ),
+      ),
+    );
+  }
+}
+
+/// Pure, testable floating banner card: white background, left current-location
+/// dot rail, all driver status details, and live offline railway map on the right.
+class BubbleCard extends StatelessWidget {
+  const BubbleCard({
+    super.key,
+    required this.data,
+    required this.now,
+    this.lines = const [],
+    this.onTap,
+  });
+
+  final BubbleData data;
+  final DateTime now;
+  final List<BubbleRailLine> lines;
+  final VoidCallback? onTap;
+
+  Duration? get _pushAge => data.at == null ? null : now.difference(data.at!);
 
   bool get _stale => _pushAge == null || _pushAge! > staleAfter;
 
   /// Age of the GPS fix, or null when there is none.
-  Duration? get _fixAge =>
-      _data.fixAt == null ? null : DateTime.now().difference(_data.fixAt!);
+  Duration? get _fixAge => data.fixAt == null ? null : now.difference(data.fixAt!);
 
   /// Hazards in front, as one line: "Person · 45 m ahead (+2 more)".
   String _hazardLine() {
-    final ahead = _data.ahead;
+    final ahead = data.ahead;
     if (ahead.isEmpty) {
-      final d = _data.distanceM;
-      return '${_cap(_data.what ?? 'object')} · '
+      final d = data.distanceM;
+      return '${_cap(data.what ?? 'object')} · '
           '${d == null ? 'distance unknown' : '${d.round()} m ahead'}';
     }
     final h = ahead.first;
@@ -336,38 +396,90 @@ class _BubbleAppState extends State<BubbleApp> {
   _Status _status() {
     // The app has stopped sending: nothing here can be trusted.
     if (_stale) {
-      return const _Status('NO DATA', 'App not responding', _grey, Icons.cloud_off_rounded);
+      return const _Status(
+        level: 'NO DATA',
+        detail: 'App not responding',
+        colour: _grey,
+        badgeBg: Color(0xFFF1F5F9),
+        badgeFg: Color(0xFF475569),
+        badgeBorder: Color(0xFFCBD5E1),
+        cardBorder: _lineBorder,
+        leftTint: Colors.white,
+        icon: Icons.cloud_off_rounded,
+      );
     }
     // Warnings are shown whatever the age: a stale warning is still a warning.
-    if (_data.level == 'BRAKE NOW') {
-      return _Status('BRAKE NOW', _hazardLine(), _red, Icons.do_not_disturb_on_rounded);
+    if (data.level == 'BRAKE NOW') {
+      return _Status(
+        level: 'BRAKE NOW',
+        detail: _hazardLine(),
+        colour: _red,
+        badgeBg: _red,
+        badgeFg: Colors.white,
+        badgeBorder: _red,
+        cardBorder: _red,
+        leftTint: const Color(0xFFFEF2F2),
+        icon: Icons.do_not_disturb_on_rounded,
+        urgent: true,
+      );
     }
-    if (_data.level == 'CAUTION') {
-      return _Status('CAUTION', _hazardLine(), _amber, Icons.warning_amber_rounded);
+    if (data.level == 'CAUTION') {
+      return _Status(
+        level: 'CAUTION',
+        detail: _hazardLine(),
+        colour: _amber,
+        badgeBg: _amber,
+        badgeFg: Colors.white,
+        badgeBorder: _amber,
+        cardBorder: _amber,
+        leftTint: const Color(0xFFFFFBEB),
+        icon: Icons.warning_amber_rounded,
+        urgent: true,
+      );
     }
     // No warning: how much that is worth depends on how fresh the position is.
     final age = _fixAge;
-    if (!_data.gpsOk || age == null || age > positionLostAfter) {
+    if (!data.gpsOk || age == null || age > positionLostAfter) {
       return _Status(
-        'POSITION LOST',
-        age == null ? 'No GPS fix' : 'No position for ${_ageText(age)}',
-        _grey,
-        Icons.gps_off_rounded,
+        level: 'POSITION LOST',
+        detail: age == null ? 'No GPS fix' : 'No position for ${_ageText(age)}',
+        colour: _grey,
+        badgeBg: const Color(0xFFF1F5F9),
+        badgeFg: const Color(0xFF475569),
+        badgeBorder: const Color(0xFFCBD5E1),
+        cardBorder: _lineBorder,
+        leftTint: Colors.white,
+        icon: Icons.gps_off_rounded,
       );
     }
     if (age > clearAgingAfter) {
       return _Status(
-        'CLEAR',
-        'Position ${_ageText(age)} old · line not seen since',
-        _amber,
-        Icons.history_rounded,
+        level: 'CLEAR',
+        detail: 'Position ${_ageText(age)} old · line not seen since',
+        colour: _amber,
+        badgeBg: const Color(0xFFFEF3C7),
+        badgeFg: _amberDark,
+        badgeBorder: const Color(0xFFFCD34D),
+        cardBorder: const Color(0xFFF59E0B),
+        leftTint: const Color(0xFFFFFDF7),
+        icon: Icons.history_rounded,
       );
     }
-    return const _Status('CLEAR', 'Line clear within 3 km', _green, Icons.check_circle_rounded);
+    return const _Status(
+      level: 'CLEAR',
+      detail: 'Line clear within 3 km',
+      colour: _green,
+      badgeBg: Color(0xFFDCFCE7),
+      badgeFg: _green,
+      badgeBorder: Color(0xFF86EFAC),
+      cardBorder: _lineBorder,
+      leftTint: Colors.white,
+      icon: Icons.check_circle_rounded,
+    );
   }
 
   String _footer() {
-    final parts = <String>[if (_data.trainLabel.isNotEmpty) _data.trainLabel];
+    final parts = <String>[if (data.trainLabel.isNotEmpty) data.trainLabel];
     if (_stale) {
       final a = _pushAge;
       parts.add(a == null ? 'waiting for the app' : 'last update ${_ageText(a)} ago');
@@ -375,8 +487,8 @@ class _BubbleAppState extends State<BubbleApp> {
       final a = _fixAge;
       if (a != null) parts.add('${_ageText(a)} ago');
     }
-    if (_data.queued > 0) {
-      parts.add('${_data.queued} report${_data.queued == 1 ? '' : 's'} queued');
+    if (data.queued > 0) {
+      parts.add('${data.queued} report${data.queued == 1 ? '' : 's'} queued');
     }
     return parts.join(' · ');
   }
@@ -384,92 +496,180 @@ class _BubbleAppState extends State<BubbleApp> {
   @override
   Widget build(BuildContext context) {
     final st = _status();
-    const white = Colors.white;
+    final hasPos = data.lat != null && data.lon != null;
+    final positionOld = _stale || !data.gpsOk || _fixAge == null || _fixAge! > clearAgingAfter;
+    final hasAlertHazard = !_stale && (data.level == 'BRAKE NOW' || data.level == 'CAUTION');
+    final dotColour = positionOld ? const Color(0xFF94A3B8) : _blue;
 
-    final band = Container(
-      width: double.infinity,
-      color: st.colour,
-      padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Icon(st.icon, size: 34, color: white),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  st.level,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: white,
-                    fontSize: 32,
-                    height: 1.05,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                Text(
-                  st.detail,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: white, fontSize: 18, height: 1.15),
-                ),
-                Text(
-                  _footer(),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: white.withValues(alpha: 0.8), fontSize: 13),
-                ),
-              ],
+    // Keep typography crisp and prevent system font-size extremes from clipping
+    // inside a fixed-size floating overlay window.
+    final media = MediaQuery.of(context);
+    final clampedScale = media.textScaler.clamp(minScaleFactor: 0.9, maxScaleFactor: 1.12);
+
+    return MediaQuery(
+      data: media.copyWith(textScaler: clampedScale),
+      child: GestureDetector(
+        // Tap anywhere on the bubble to come back to the full map.
+        onTap: onTap,
+        child: Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(
+              color: st.cardBorder,
+              width: st.urgent ? 2.0 : 1.25,
             ),
           ),
-        ],
-      ),
-    );
-
-    final hasPos = _data.lat != null && _data.lon != null;
-    final Widget body = bubbleShowsMiniMap
-        ? Column(
+          child: Stack(
             children: [
-              Expanded(
-                child: _stale
-                    ? const SizedBox.expand()
-                    : CustomPaint(
-                        painter: _MiniMapPainter(
-                          lines: _lines ?? const [],
-                          lat: _data.lat,
-                          lon: _data.lon,
-                          headingDeg: _data.headingDeg,
-                          hazards: _data.ahead,
-                          showTrain: hasPos,
-                          positionOld: _fixAge == null || _fixAge! > clearAgingAfter,
-                        ),
-                        child: const SizedBox.expand(),
-                      ),
-              ),
-              band,
-            ],
-          )
-        : band;
+              // Layer 1: Full-bleed crisp white light railway map.
+              if (bubbleShowsMiniMap)
+                Positioned.fill(
+                  child: CustomPaint(
+                    painter: _MiniMapPainter(
+                      lines: lines,
+                      lat: _stale ? null : data.lat,
+                      lon: _stale ? null : data.lon,
+                      headingDeg: _stale ? null : data.headingDeg,
+                      hazards: _stale ? const [] : data.ahead,
+                      showTrain: !_stale && hasPos,
+                      positionOld: positionOld,
+                    ),
+                  ),
+                ),
 
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      home: Material(
-        color: Colors.transparent,
-        child: GestureDetector(
-          // Tap anywhere on the bubble to come back to the full map.
-          onTap: _openApp,
-          child: Container(
-            clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(
-              color: st.colour,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: Colors.white24, width: 1),
-            ),
-            child: body,
+              // Layer 2: Soft horizontal white scrim so the left rail and
+              // status details stay razor-sharp while blending smoothly into
+              // the live map on the right.
+              Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                      stops: const [0.0, 0.42, 0.58, 0.74, 1.0],
+                      colors: [
+                        st.leftTint,
+                        Colors.white.withValues(alpha: 0.96),
+                        Colors.white.withValues(alpha: 0.74),
+                        Colors.white.withValues(alpha: 0.0),
+                        Colors.white.withValues(alpha: 0.0),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+
+              // Layer 3: Left current-location dot rail + status details.
+              Positioned.fill(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 13, 14, 13),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // Vertical current-location indicator rail (no destination,
+                      // no turn-by-turn items — only current location dot +
+                      // upward arrow and dashed track ahead).
+                      SizedBox(
+                        width: 22,
+                        child: CustomPaint(
+                          painter: _LocationRailPainter(
+                            dotColour: dotColour,
+                            aheadAlertColour: hasAlertHazard ? st.colour : null,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      // Existing banner details, kept cleanly in the left zone
+                      // so the right map area stays unobstructed.
+                      Expanded(
+                        flex: 64,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            // Status badge (icon + level — colour, word and
+                            // icon always from the same _Status row).
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                              decoration: BoxDecoration(
+                                color: st.badgeBg,
+                                borderRadius: BorderRadius.circular(11),
+                                border: Border.all(color: st.badgeBorder, width: 1),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(st.icon, size: 17, color: st.badgeFg),
+                                  const SizedBox(width: 6),
+                                  Flexible(
+                                    child: Text(
+                                      st.level,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: st.badgeFg,
+                                        fontSize: 15,
+                                        height: 1.05,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: 0.3,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            // Primary detail (hazard + distance, or clear/GPS detail).
+                            Text(
+                              st.detail,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: _ink,
+                                fontSize: 14.5,
+                                height: 1.22,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const Spacer(),
+                            // Footer: train label, freshness age, queued reports.
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                Container(
+                                  width: 6.5,
+                                  height: 6.5,
+                                  decoration: BoxDecoration(
+                                    color: positionOld ? const Color(0xFF94A3B8) : const Color(0xFF22C55E),
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    _footer(),
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: _inkDim,
+                                      fontSize: 11.5,
+                                      height: 1.25,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Spacer(flex: 36),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -477,8 +677,117 @@ class _BubbleAppState extends State<BubbleApp> {
   }
 }
 
-/// North-up drawn rail map centred on the train, [mapWidthM] metres across.
-/// Only used when [bubbleShowsMiniMap] is true.
+/// Vertical current-location track rail on the left edge of the bubble.
+///
+/// Mirrors the clean vertical dashed rail + glowing current-location dot +
+/// upward direction chevron without any destination node or turn-by-turn UI.
+class _LocationRailPainter extends CustomPainter {
+  const _LocationRailPainter({
+    required this.dotColour,
+    this.aheadAlertColour,
+  });
+
+  final Color dotColour;
+  final Color? aheadAlertColour;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cx = size.width / 2;
+    final topY = 8.0;
+    final bottomY = size.height - 8.0;
+    final dotY = size.height * 0.67;
+    final arrowTipY = dotY - 17.5;
+    final upperDashStartY = arrowTipY - 7.0;
+
+    // 1. Trailing muted dot at the bottom + dashed tail behind the train.
+    final tailPaint = Paint()
+      ..color = const Color(0xFFCBD5E1)
+      ..strokeWidth = 1.8
+      ..strokeCap = StrokeCap.round;
+    _drawDashedVertical(canvas, cx, dotY + 10.5, bottomY - 5.0, tailPaint);
+    canvas.drawCircle(
+      Offset(cx, bottomY),
+      3.0,
+      Paint()..color = const Color(0xFFCBD5E1),
+    );
+
+    // 2. Dashed track ahead extending upward from above the arrow.
+    final aheadColor = aheadAlertColour ?? const Color(0xFFCBD5E1);
+    final upperPaint = Paint()
+      ..strokeWidth = 1.9
+      ..strokeCap = StrokeCap.round
+      ..shader = LinearGradient(
+        begin: Alignment.bottomCenter,
+        end: Alignment.topCenter,
+        colors: aheadAlertColour != null
+            ? [aheadColor.withValues(alpha: 0.75), aheadColor]
+            : [aheadColor, aheadColor.withValues(alpha: 0.12)],
+      ).createShader(Rect.fromLTRB(cx - 2, topY, cx + 2, upperDashStartY));
+    _drawDashedVertical(
+      canvas,
+      cx,
+      aheadAlertColour != null ? topY + 7.5 : topY,
+      upperDashStartY,
+      upperPaint,
+    );
+
+    // If alerting, place a crisp hazard indicator dot on the track ahead.
+    if (aheadAlertColour != null) {
+      final hazardCenter = Offset(cx, topY + 2.0);
+      canvas.drawCircle(
+        hazardCenter,
+        7.5,
+        Paint()..color = aheadAlertColour!.withValues(alpha: 0.18),
+      );
+      canvas.drawCircle(hazardCenter, 4.2, Paint()..color = aheadAlertColour!);
+    }
+
+    // 3. Miniature upward arrow directly above the current-location dot.
+    final arrowPaint = Paint()
+      ..color = dotColour
+      ..strokeWidth = 1.9
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final arrowStemBottom = dotY - 9.5;
+    canvas.drawLine(Offset(cx, arrowStemBottom), Offset(cx, arrowTipY), arrowPaint);
+    final chevron = Path()
+      ..moveTo(cx - 3.6, arrowTipY + 3.8)
+      ..lineTo(cx, arrowTipY)
+      ..lineTo(cx + 3.6, arrowTipY + 3.8);
+    canvas.drawPath(chevron, arrowPaint);
+
+    // 4. Current-location glowing dot (soft halo + crisp white ring + core).
+    final dotCenter = Offset(cx, dotY);
+    canvas.drawCircle(
+      dotCenter,
+      9.5,
+      Paint()..color = dotColour.withValues(alpha: 0.18),
+    );
+    canvas.drawCircle(dotCenter, 6.2, Paint()..color = Colors.white);
+    canvas.drawCircle(dotCenter, 4.4, Paint()..color = dotColour);
+  }
+
+  void _drawDashedVertical(Canvas canvas, double x, double yStart, double yEnd, Paint paint) {
+    if (yEnd <= yStart) return;
+    const dash = 4.2;
+    const gap = 4.2;
+    var y = yStart;
+    while (y < yEnd) {
+      final next = min(y + dash, yEnd);
+      canvas.drawLine(Offset(x, y), Offset(x, next), paint);
+      y += dash + gap;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _LocationRailPainter old) =>
+      old.dotColour != dotColour || old.aheadAlertColour != aheadAlertColour;
+}
+
+/// Light-theme offline railway map anchored to the train's current location on
+/// the right side of the card. Rotates heading-up when heading is known so the
+/// blue railway line sweeps ahead of the directional pointer.
 class _MiniMapPainter extends CustomPainter {
   _MiniMapPainter({
     required this.lines,
@@ -490,7 +799,7 @@ class _MiniMapPainter extends CustomPainter {
     required this.positionOld,
   });
 
-  final List<_Line> lines;
+  final List<BubbleRailLine> lines;
   final double? lat;
   final double? lon;
   final double? headingDeg;
@@ -500,95 +809,351 @@ class _MiniMapPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0xFF111827));
-    final lat0 = lat, lon0 = lon;
-    if (lat0 == null || lon0 == null || size.isEmpty) return;
+    // Pure white map canvas.
+    canvas.drawRect(Offset.zero & size, Paint()..color = Colors.white);
+    if (size.isEmpty) return;
     canvas.clipRect(Offset.zero & size);
 
-    // Local equirectangular projection centred on the train, as in
-    // track.dart's snapping: metres east (x) and north (y) of it.
+    // Place current location in the right-lower quadrant so the track ahead
+    // sweeps upward clearly on the right half of the card.
+    final anchor = Offset(size.width * 0.72, size.height * 0.74);
+
+    // Draw subtle light-map backdrop grid even before a GPS fix arrives.
+    final lat0 = lat, lon0 = lon;
+    if (lat0 == null || lon0 == null) {
+      _paintFallbackGrid(canvas, size, anchor);
+      return;
+    }
+
+    // Dynamically widen view slightly if the nearest alerting hazard is
+    // between 450 m and 1200 m so both train and hazard appear on the map.
+    var effectiveWidthM = mapWidthM;
+    if (hazards.isNotEmpty) {
+      final nearest = hazards.first.distanceM;
+      if (nearest != null && nearest > 420) {
+        effectiveWidthM = (nearest * 1.9).clamp(mapWidthM, 1800.0);
+      }
+    }
+
     final radM = earthRadiusM * pi / 180;
     final cosLat = cos(lat0 * pi / 180);
-    final pxPerM = size.width / mapWidthM;
-    final centre = size.center(Offset.zero);
-    Offset toScreen(double la, double lo) => Offset(
-          centre.dx + (lo - lon0) * radM * cosLat * pxPerM,
-          centre.dy - (la - lat0) * radM * pxPerM,
-        );
+    final pxPerM = size.width / effectiveWidthM;
 
-    // The view in degrees, with a margin; everything outside is culled.
-    final dLat = size.height / 2 / pxPerM * 1.1 / radM;
-    final dLon = size.width / 2 / pxPerM * 1.1 / (radM * cosLat);
+    // Heading-up rotation: when headingDeg is known, forward points straight UP.
+    final hRad = (headingDeg ?? 0.0) * pi / 180;
+    final sinH = sin(hRad);
+    final cosH = cos(hRad);
+
+    Offset toScreen(double la, double lo) {
+      final eastM = (lo - lon0) * radM * cosLat;
+      final northM = (la - lat0) * radM;
+      final rightM = eastM * cosH - northM * sinH;
+      final forwardM = eastM * sinH + northM * cosH;
+      return Offset(
+        anchor.dx + rightM * pxPerM,
+        anchor.dy - forwardM * pxPerM,
+      );
+    }
+
+    // World-aligned subtle map grid & distance rings (moves naturally with GPS).
+    _paintWorldGrid(canvas, size, anchor, lat0, lon0, radM, cosLat, pxPerM, sinH, cosH);
+    _paintRangeRings(canvas, anchor, pxPerM, effectiveWidthM);
+
+    // Conservative bounding radius for culling across any heading rotation.
+    final viewRadiusM = sqrt(size.width * size.width + size.height * size.height) / pxPerM * 1.15;
+    final dLat = viewRadiusM / radM;
+    final dLon = viewRadiusM / (radM * cosLat);
     final minLat = lat0 - dLat, maxLat = lat0 + dLat;
     final minLon = lon0 - dLon, maxLon = lon0 + dLon;
     bool inView(double la, double lo) =>
         la >= minLat && la <= maxLat && lo >= minLon && lo <= maxLon;
 
-    final rail = Paint()
-      ..color = const Color(0xFF9CA3AF)
-      ..strokeWidth = 2
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
+    // Identify visible rail lines and find the closest one to the train so the
+    // active line stands out in vivid blue while distant lines stay muted.
+    final visible = <(BubbleRailLine, double)>[];
+    var bestDistSq = double.infinity;
     for (final line in lines) {
-      if (line.maxLat < minLat || line.minLat > maxLat ||
-          line.maxLon < minLon || line.minLon > maxLon) {
+      if (line.maxLat < minLat ||
+          line.minLat > maxLat ||
+          line.maxLon < minLon ||
+          line.minLon > maxLon) {
         continue;
       }
-      final path = Path();
-      var penDown = false;
-      final pts = line.pts;
-      for (var i = 0; i < pts.length; i++) {
-        final (la, lo) = pts[i];
-        final keep = inView(la, lo) ||
-            (i > 0 && inView(pts[i - 1].$1, pts[i - 1].$2)) ||
-            (i + 1 < pts.length && inView(pts[i + 1].$1, pts[i + 1].$2));
-        if (!keep) {
-          penDown = false;
-          continue;
-        }
-        final o = toScreen(la, lo);
-        if (penDown) {
-          path.lineTo(o.dx, o.dy);
-        } else {
-          path.moveTo(o.dx, o.dy);
-          penDown = true;
-        }
+      var minLineDistSq = double.infinity;
+      for (final (la, lo) in line.pts) {
+        if (!inView(la, lo)) continue;
+        final dx = (lo - lon0) * radM * cosLat;
+        final dy = (la - lat0) * radM;
+        final d2 = dx * dx + dy * dy;
+        if (d2 < minLineDistSq) minLineDistSq = d2;
       }
-      canvas.drawPath(path, rail);
+      if (minLineDistSq.isFinite) {
+        visible.add((line, minLineDistSq));
+        if (minLineDistSq < bestDistSq) bestDistSq = minLineDistSq;
+      }
     }
 
+    // Build paths for secondary vs active tracks.
+    final secondaryPaths = <Path>[];
+    final activePaths = <Path>[];
+    final highlightAll = bestDistSq > 160 * 160;
+    for (final (line, distSq) in visible) {
+      final path = _buildLinePath(line, inView, toScreen);
+      if (path == null) continue;
+      final isActive = highlightAll || distSq <= max(bestDistSq * 2.2, 65.0 * 65.0);
+      if (isActive) {
+        activePaths.add(path);
+      } else {
+        secondaryPaths.add(path);
+      }
+    }
+
+    // Draw secondary tracks softly.
+    final secondaryPaint = Paint()
+      ..color = const Color(0xFFCBD5E1)
+      ..strokeWidth = 2.4
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    for (final p in secondaryPaths) {
+      canvas.drawPath(p, secondaryPaint);
+    }
+
+    // Draw active railway track in luminous Google/Apple-Maps blue on white.
+    final trackGlow = Paint()
+      ..color = _blue.withValues(alpha: 0.16)
+      ..strokeWidth = 11.0
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final trackCore = Paint()
+      ..color = _blue
+      ..strokeWidth = 4.4
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final trackHighlight = Paint()
+      ..color = const Color(0xFF93C5FD).withValues(alpha: 0.55)
+      ..strokeWidth = 1.3
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    for (final p in activePaths) {
+      canvas.drawPath(p, trackGlow);
+      canvas.drawPath(p, trackCore);
+      canvas.drawPath(p, trackHighlight);
+    }
+
+    // Draw alerting hazards ahead on the map with compact distance callout.
     for (final h in hazards) {
-      if (!inView(h.lat, h.lon)) continue;
       final o = toScreen(h.lat, h.lon);
-      canvas.drawCircle(o, 7, Paint()..color = Colors.white);
-      canvas.drawCircle(o, 5.5, Paint()..color = h.stop ? _red : const Color(0xFFF59E0B));
+      if (o.dx < -16 || o.dx > size.width + 16 || o.dy < -16 || o.dy > size.height + 16) {
+        continue;
+      }
+      final col = h.stop ? _red : _amber;
+      canvas.drawCircle(o, 12, Paint()..color = col.withValues(alpha: 0.2));
+      canvas.drawCircle(o, 7.5, Paint()..color = Colors.white);
+      canvas.drawCircle(o, 5.4, Paint()..color = col);
+
+      // Compact distance tag when the pin sits in the visible map zone.
+      if (h.distanceM != null && o.dx > size.width * 0.45 && o.dy > 16 && o.dy < size.height - 16) {
+        _paintHazardTag(canvas, o, '${h.distanceM!.round()}m', col, size);
+      }
     }
 
+    // Draw the train's current location marker.
     if (!showTrain) return;
     if (positionOld) {
+      canvas.drawCircle(anchor, 8.5, Paint()..color = Colors.white.withValues(alpha: 0.9));
       canvas.drawCircle(
-          centre,
-          7,
-          Paint()
-            ..color = const Color(0xFF9CA3AF)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2);
+        anchor,
+        7.0,
+        Paint()
+          ..color = const Color(0xFF94A3B8)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.4,
+      );
       return;
     }
-    final h = headingDeg;
-    if (h != null) {
-      final a = h * pi / 180;
-      canvas.drawLine(
-        centre,
-        centre + Offset(sin(a), -cos(a)) * 22,
+
+    // Translucent blue aura around the current-location marker.
+    canvas.drawCircle(anchor, 17, Paint()..color = _blue.withValues(alpha: 0.14));
+
+    if (headingDeg != null) {
+      // Crisp directional navigation arrowhead pointing UP along heading.
+      final arrow = Path()
+        ..moveTo(anchor.dx, anchor.dy - 11.5)
+        ..lineTo(anchor.dx + 8.8, anchor.dy + 8.5)
+        ..lineTo(anchor.dx, anchor.dy + 4.4)
+        ..lineTo(anchor.dx - 8.8, anchor.dy + 8.5)
+        ..close();
+
+      // Subtle shadow beneath pointer for depth on white background.
+      canvas.drawPath(
+        arrow.shift(const Offset(0, 1.8)),
+        Paint()
+          ..color = const Color(0x330F172A)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5),
+      );
+      // Crisp white outer casing.
+      canvas.drawPath(
+        arrow,
         Paint()
           ..color = Colors.white
-          ..strokeWidth = 3
-          ..strokeCap = StrokeCap.round,
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 4.2
+          ..strokeJoin = StrokeJoin.round,
       );
+      // Vivid blue core pointer.
+      canvas.drawPath(arrow, Paint()..color = _blue);
+    } else {
+      // Stationary with no prior heading: crisp glowing current-location dot.
+      canvas.drawCircle(
+        anchor + const Offset(0, 1.5),
+        8.2,
+        Paint()
+          ..color = const Color(0x280F172A)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5),
+      );
+      canvas.drawCircle(anchor, 8.0, Paint()..color = Colors.white);
+      canvas.drawCircle(anchor, 5.6, Paint()..color = _blue);
     }
-    canvas.drawCircle(centre, 8, Paint()..color = const Color(0xFF111827));
-    canvas.drawCircle(centre, 6, Paint()..color = Colors.white);
+  }
+
+  Path? _buildLinePath(
+    BubbleRailLine line,
+    bool Function(double la, double lo) inView,
+    Offset Function(double la, double lo) toScreen,
+  ) {
+    final path = Path();
+    var penDown = false;
+    var hasPoints = false;
+    final pts = line.pts;
+    for (var i = 0; i < pts.length; i++) {
+      final (la, lo) = pts[i];
+      final keep = inView(la, lo) ||
+          (i > 0 && inView(pts[i - 1].$1, pts[i - 1].$2)) ||
+          (i + 1 < pts.length && inView(pts[i + 1].$1, pts[i + 1].$2));
+      if (!keep) {
+        penDown = false;
+        continue;
+      }
+      final o = toScreen(la, lo);
+      if (penDown) {
+        path.lineTo(o.dx, o.dy);
+      } else {
+        path.moveTo(o.dx, o.dy);
+        penDown = true;
+      }
+      hasPoints = true;
+    }
+    return hasPoints ? path : null;
+  }
+
+  void _paintFallbackGrid(Canvas canvas, Size size, Offset anchor) {
+    final gridPaint = Paint()
+      ..color = const Color(0xFFF1F5F9)
+      ..strokeWidth = 1.0;
+    const step = 28.0;
+    for (var x = anchor.dx % step; x < size.width; x += step) {
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), gridPaint);
+    }
+    for (var y = anchor.dy % step; y < size.height; y += step) {
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
+    }
+  }
+
+  void _paintWorldGrid(
+    Canvas canvas,
+    Size size,
+    Offset anchor,
+    double lat0,
+    double lon0,
+    double radM,
+    double cosLat,
+    double pxPerM,
+    double sinH,
+    double cosH,
+  ) {
+    const cellM = 140.0;
+    final cellPx = cellM * pxPerM;
+    if (cellPx < 12) return;
+
+    // Anchor grid lines to fixed world coordinates so the light map texture
+    // slides and rotates naturally with real geographic movement.
+    final worldEastM = lon0 * radM * cosLat;
+    final worldNorthM = lat0 * radM;
+    final offEast = worldEastM % cellM;
+    final offNorth = worldNorthM % cellM;
+
+    final spanCells = (sqrt(size.width * size.width + size.height * size.height) / cellPx).ceil() + 1;
+    final gridPaint = Paint()
+      ..color = const Color(0xFFF1F5F9)
+      ..strokeWidth = 1.0;
+
+    Offset projectLocal(double eastM, double northM) {
+      final rightM = eastM * cosH - northM * sinH;
+      final forwardM = eastM * sinH + northM * cosH;
+      return Offset(anchor.dx + rightM * pxPerM, anchor.dy - forwardM * pxPerM);
+    }
+
+    final extentM = spanCells * cellM;
+    for (var i = -spanCells; i <= spanCells; i++) {
+      final e = i * cellM - offEast;
+      canvas.drawLine(projectLocal(e, -extentM), projectLocal(e, extentM), gridPaint);
+      final n = i * cellM - offNorth;
+      canvas.drawLine(projectLocal(-extentM, n), projectLocal(extentM, n), gridPaint);
+    }
+  }
+
+  void _paintRangeRings(Canvas canvas, Offset anchor, double pxPerM, double effectiveWidthM) {
+    final stepM = effectiveWidthM > 1100 ? 500.0 : 250.0;
+    final ringPaint = Paint()
+      ..color = const Color(0xFFE8EEF5)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.0;
+    for (final mult in [1, 2]) {
+      final rPx = stepM * mult * pxPerM;
+      if (rPx < 24 || rPx > 500) continue;
+      canvas.drawCircle(anchor, rPx, ringPaint);
+    }
+  }
+
+  void _paintHazardTag(Canvas canvas, Offset pin, String label, Color col, Size size) {
+    final tp = TextPainter(
+      text: TextSpan(
+        text: label,
+        style: TextStyle(
+          color: col,
+          fontSize: 10,
+          fontWeight: FontWeight.w700,
+          fontFamily: 'Poppins',
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+
+    final padH = 5.0;
+    final padV = 2.0;
+    final boxW = tp.width + padH * 2;
+    final boxH = tp.height + padV * 2;
+    final placeLeft = pin.dx + 11 + boxW > size.width - 6;
+    final left = placeLeft ? pin.dx - 11 - boxW : pin.dx + 11;
+    final top = (pin.dy - boxH / 2).clamp(6.0, size.height - boxH - 6.0);
+    final rrect = RRect.fromRectAndRadius(
+      Rect.fromLTWH(left, top, boxW, boxH),
+      const Radius.circular(6),
+    );
+    canvas.drawRRect(rrect, Paint()..color = Colors.white.withValues(alpha: 0.94));
+    canvas.drawRRect(
+      rrect,
+      Paint()
+        ..color = col.withValues(alpha: 0.55)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0,
+    );
+    tp.paint(canvas, Offset(left + padH, top + padV));
   }
 
   @override

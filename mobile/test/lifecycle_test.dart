@@ -392,4 +392,62 @@ void main() {
       );
     });
   });
+
+  // Same four conditions as the retraction clause in firestore.rules.
+  group('canRetract: only the reporter, only while the claim is theirs alone', () {
+    const me = 'uid-reporter';
+    final soon = _t0.add(const Duration(minutes: 2));
+
+    test('own fresh unconfirmed driver report can be retracted', () {
+      expect(canRetract(_hazard(), uid: me, now: soon), isTrue);
+    });
+
+    test('not signed in: no', () {
+      expect(canRetract(_hazard(), uid: null, now: soon), isFalse);
+    });
+
+    test("someone else's report: no", () {
+      expect(canRetract(_hazard(), uid: 'uid-other', now: soon), isFalse);
+    });
+
+    test('camera report can never be retracted, whatever the uid', () {
+      final h = _hazard(reportedBy: 'auto', reportedByUid: me);
+      expect(canRetract(h, uid: me, now: soon), isFalse);
+    });
+
+    test('confirmed by another driver: corroborated, no longer theirs to undo', () {
+      final h = _hazard(confirmedByUids: const ['uid-other']);
+      expect(canRetract(h, uid: me, now: soon), isFalse);
+    });
+
+    test('already cleared or retracted: no', () {
+      expect(canRetract(_hazard().copyWith(status: 'cleared'), uid: me, now: soon), isFalse);
+      expect(canRetract(_hazard().copyWith(status: 'retracted'), uid: me, now: soon), isFalse);
+    });
+
+    test('window is strictly under 5 minutes', () {
+      final h = _hazard();
+      final justInside = _t0.add(retractWindow - const Duration(seconds: 1));
+      expect(canRetract(h, uid: me, now: justInside), isTrue);
+      expect(canRetract(h, uid: me, now: _t0.add(retractWindow)), isFalse);
+      expect(canRetract(h, uid: me, now: _t0.add(const Duration(minutes: 30))), isFalse);
+    });
+
+    test('unknown report time: no (the rule could not check the window)', () {
+      const h = Hazard(
+        id: 'h-x',
+        latitude: 6.9,
+        longitude: 80.6,
+        objectType: 'animal',
+        reportedBy: 'driver',
+        reportedByUid: me,
+      );
+      expect(canRetract(h, uid: me, now: soon), isFalse);
+    });
+
+    test('a not-seen answer does not block retraction (it is not a confirmation)', () {
+      final h = _hazard(notSeenByUids: const ['uid-other']);
+      expect(canRetract(h, uid: me, now: soon), isTrue);
+    });
+  });
 }

@@ -199,4 +199,44 @@ class AppLocalizationsSi extends AppLocalizations {
   @override
   String get unreviewedTranslationNotice =>
       'Sinhala and Tamil text has not yet been checked by a native speaker.';
+
+  @override
+  String get retractRemoveMyReport => 'මගේ වාර්තාව ඉවත් කරන්න';
+
+  @override
+  String get retractReportedByMistake => 'වැරදීමකින් වාර්තා කළේ';
+
+  @override
+  String get retractConfirmTitle => 'ඔබේ වාර්තාව ඉවත් කරන්නද?';
+
+  @override
+  String retractConfirmBody(String hazard) {
+    return 'මෙය වැරදීමකින් කළ ඔබේ \"$hazard\" වාර්තාව ආපසු ගනී. මාර්ගය පැහැදිලි බව මින් නොකියයි.\n\nවෙනත් දුම්රියවලට මේ ගැන තවදුරටත් අනතුරු ඇඟවීම් නොලැබේ. මාර්ගයේ යමක් ඇත්නම්, වාර්තාව තබා ගන්න.';
+  }
+
+  @override
+  String get retractKeep => 'වාර්තාව තබා ගන්න';
+
+  @override
+  String get retractConfirm => 'වාර්තාව ඉවත් කරන්න';
+
+  @override
+  String get retractDone => 'ඔබේ වාර්තාව ඉවත් කරන ලදී';
+
+  @override
+  String get retractQueued =>
+      'ඉවත් කිරීම දුරකථනයේ සුරකින ලදී; සංඥා ලැබුණු විට යවනු ලැබේ. එය ප්‍රතික්ෂේප වුවහොත් ඔබට දන්වනු ලැබේ.';
+
+  @override
+  String get retractNotAllowed =>
+      'ඉවත් කළ නොහැක: වෙනත් රියදුරෙකු එය තහවුරු කර ඇත, නැතහොත් මිනිත්තු 5කට වඩා ගත වී ඇත. කිසිවක් වෙනස් නොකෙරිණි.';
+
+  @override
+  String get retractRefusedBanner =>
+      'ඔබේ වාර්තාව ඉවත් කළ නොහැකි විය. එය තවමත් වෙනත් රියදුරන්ට පෙන්වයි.';
+
+  @override
+  String retractRefusedWhich(String hazard, String time) {
+    return '$hazard, $time ට වාර්තා කළේ. වැසීමට තට්ටු කරන්න.';
+  }
 }

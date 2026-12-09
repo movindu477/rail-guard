@@ -42,6 +42,25 @@ bool isHazardExpired(Hazard hazard, DateTime now) =>
 bool isHazardActiveOnMap(Hazard hazard, DateTime now) =>
     hazard.isActive && !isHazardExpired(hazard, now);
 
+/// How long after reporting a driver may still withdraw their own report.
+/// Must match `duration.value(5, 'm')` in firestore.rules.
+const Duration retractWindow = Duration(minutes: 5);
+
+/// True only while the report is still this driver's alone to withdraw.
+///
+/// Same four conditions as the retraction clause in firestore.rules: a driver
+/// report, made by [uid], still active, confirmed by nobody, within
+/// [retractWindow]. The app decides what to show; the rule decides what is
+/// allowed. Neither trusts the other.
+bool canRetract(Hazard h, {required String? uid, required DateTime now}) =>
+    uid != null &&
+    h.reportedBy == 'driver' &&
+    h.reportedByUid == uid &&
+    h.status == 'active' &&
+    h.confirmedByUids.isEmpty &&
+    h.time != null &&
+    now.difference(h.time!) < retractWindow;
+
 /// Outcome of applying a driver's lifecycle answer to a hazard.
 class HazardLifecycleResult {
   /// Updated hazard snapshot.

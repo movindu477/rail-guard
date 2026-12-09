@@ -87,5 +87,33 @@
   "btnSaveChanges": "Save Changes",
   "btnStartDuty": "Sign Up & Start Duty",
   "labelLanguage": "LANGUAGE",
-  "unreviewedTranslationNotice": "Sinhala and Tamil text has not yet been checked by a native speaker."
+  "unreviewedTranslationNotice": "Sinhala and Tamil text has not yet been checked by a native speaker.",
+  "retractRemoveMyReport": "Remove my report",
+  "retractReportedByMistake": "Reported by mistake",
+  "retractConfirmTitle": "Remove your report?",
+  "retractConfirmBody": "This withdraws your \"{hazard}\" report because it was made by mistake. It does not say the line is clear.\n\nOther trains will stop being warned about it. If anything is on the line, keep the report.",
+  "@retractConfirmBody": {
+    "placeholders": {
+      "hazard": {
+        "type": "String"
+      }
+    }
+  },
+  "retractKeep": "Keep report",
+  "retractConfirm": "Remove report",
+  "retractDone": "Your report was removed",
+  "retractQueued": "Removal saved on the phone; uploads when signal returns. You will be told if it is refused.",
+  "retractNotAllowed": "Cannot remove: another driver has confirmed it, or more than 5 minutes have passed. Nothing was changed.",
+  "retractRefusedBanner": "Your report could not be removed. It is still showing to other drivers.",
+  "retractRefusedWhich": "{hazard}, reported at {time}. Tap to dismiss.",
+  "@retractRefusedWhich": {
+    "placeholders": {
+      "hazard": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  }
 }

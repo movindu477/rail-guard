@@ -199,4 +199,44 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get unreviewedTranslationNotice =>
       'Sinhala and Tamil text has not yet been checked by a native speaker.';
+
+  @override
+  String get retractRemoveMyReport => 'Remove my report';
+
+  @override
+  String get retractReportedByMistake => 'Reported by mistake';
+
+  @override
+  String get retractConfirmTitle => 'Remove your report?';
+
+  @override
+  String retractConfirmBody(String hazard) {
+    return 'This withdraws your \"$hazard\" report because it was made by mistake. It does not say the line is clear.\n\nOther trains will stop being warned about it. If anything is on the line, keep the report.';
+  }
+
+  @override
+  String get retractKeep => 'Keep report';
+
+  @override
+  String get retractConfirm => 'Remove report';
+
+  @override
+  String get retractDone => 'Your report was removed';
+
+  @override
+  String get retractQueued =>
+      'Removal saved on the phone; uploads when signal returns. You will be told if it is refused.';
+
+  @override
+  String get retractNotAllowed =>
+      'Cannot remove: another driver has confirmed it, or more than 5 minutes have passed. Nothing was changed.';
+
+  @override
+  String get retractRefusedBanner =>
+      'Your report could not be removed. It is still showing to other drivers.';
+
+  @override
+  String retractRefusedWhich(String hazard, String time) {
+    return '$hazard, reported at $time. Tap to dismiss.';
+  }
 }

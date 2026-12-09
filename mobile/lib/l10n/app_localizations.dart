@@ -459,6 +459,72 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Sinhala and Tamil text has not yet been checked by a native speaker.'**
   String get unreviewedTranslationNotice;
+
+  /// No description provided for @retractRemoveMyReport.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove my report'**
+  String get retractRemoveMyReport;
+
+  /// No description provided for @retractReportedByMistake.
+  ///
+  /// In en, this message translates to:
+  /// **'Reported by mistake'**
+  String get retractReportedByMistake;
+
+  /// No description provided for @retractConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove your report?'**
+  String get retractConfirmTitle;
+
+  /// No description provided for @retractConfirmBody.
+  ///
+  /// In en, this message translates to:
+  /// **'This withdraws your \"{hazard}\" report because it was made by mistake. It does not say the line is clear.\n\nOther trains will stop being warned about it. If anything is on the line, keep the report.'**
+  String retractConfirmBody(String hazard);
+
+  /// No description provided for @retractKeep.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep report'**
+  String get retractKeep;
+
+  /// No description provided for @retractConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove report'**
+  String get retractConfirm;
+
+  /// No description provided for @retractDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Your report was removed'**
+  String get retractDone;
+
+  /// No description provided for @retractQueued.
+  ///
+  /// In en, this message translates to:
+  /// **'Removal saved on the phone; uploads when signal returns. You will be told if it is refused.'**
+  String get retractQueued;
+
+  /// No description provided for @retractNotAllowed.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot remove: another driver has confirmed it, or more than 5 minutes have passed. Nothing was changed.'**
+  String get retractNotAllowed;
+
+  /// No description provided for @retractRefusedBanner.
+  ///
+  /// In en, this message translates to:
+  /// **'Your report could not be removed. It is still showing to other drivers.'**
+  String get retractRefusedBanner;
+
+  /// No description provided for @retractRefusedWhich.
+  ///
+  /// In en, this message translates to:
+  /// **'{hazard}, reported at {time}. Tap to dismiss.'**
+  String retractRefusedWhich(String hazard, String time);
 }
 
 class _AppLocalizationsDelegate

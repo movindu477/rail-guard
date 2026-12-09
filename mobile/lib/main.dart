@@ -8,6 +8,7 @@
 //   STOP 400 m (1 km if the line is blocked) full screen, alarm until acknowledged.
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
@@ -16,6 +17,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'account.dart';
 import 'alarm.dart';
@@ -170,6 +172,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final _uploadGate = PositionUploadGate(); // quota discipline: > 10 m or 30 s
   late final FeedFreshnessTracker _freshness = FeedFreshnessTracker(startedAt: DateTime.now());
   final _pendingReports = PendingReportTracker(); // queued reports awaiting server confirmation
+  final _retracts = PendingRetractTracker(); // retracts sent, and any the server refused
+  QuerySnapshot<Map<String, dynamic>>? _lastHazardSnap; // re-checked once _retracts loads
+  final Map<String, StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>> _refusedWatch =
+      {}; // one per refused-retract banner, to withdraw it when no longer true
   final _alarm = Alarm();
   final Set<String> _acknowledged = {}; // STOP alerts the driver has acknowledged
   Timer? _recheck; // re-runs the check while standing still
@@ -212,6 +218,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _alarm.init();
     _startHazards();
+    _loadRetracts();
     _startTrains();
     _loadMap();
     if (simMode) {
@@ -259,6 +266,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _gpsSub?.cancel();
     _sim?.stop();
     _hazardSub?.cancel();
+    for (final w in _refusedWatch.values) {
+      w.cancel();
+    }
     _trainSub?.cancel();
     _recheck?.cancel();
     _positionUpload?.cancel();
@@ -595,6 +605,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             if (!snap.metadata.isFromCache) {
               _freshness.recordHazardServerUpdate(now);
             }
+            _lastHazardSnap = snap;
+            _checkRefusedRetracts(snap);
             final parsed = <Hazard>[];
             for (final doc in snap.docs) {
               final data = doc.data();
@@ -621,7 +633,101 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         );
     // The GPS stream is silent while standing still (5 m filter), so re-check
     // regularly: reports still expire and new ones still show.
-    _recheck = Timer.periodic(const Duration(seconds: 15), (_) => _updateWarning());
+    _recheck = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (_retracts.withdrawExpired(DateTime.now()) > 0) {
+        _saveRetracts();
+        if (mounted) setState(() {});
+      }
+      _updateWarning();
+    });
+  }
+
+  static const _retractsKey = 'railguard.pending_retracts.v1';
+
+  /// Restores retracts sent in an earlier run, so a refusal that arrives after
+  /// a restart is still caught. The hazard feed is not held up waiting for
+  /// this: the latest snapshot is re-checked once it has loaded.
+  Future<void> _loadRetracts() async {
+    try {
+      final raw = (await SharedPreferences.getInstance()).getString(_retractsKey);
+      if (raw != null) {
+        final data = jsonDecode(raw);
+        if (data is Map<String, dynamic>) _retracts.restore(data);
+      }
+      _retracts.prune(DateTime.now());
+    } catch (e) {
+      debugPrint('pending retracts not restored: $e');
+    }
+    final snap = _lastHazardSnap;
+    if (snap != null) _checkRefusedRetracts(snap);
+    _syncRefusedWatchers();
+    if (mounted) setState(() {});
+  }
+
+  /// Every change to [_retracts] ends here, so the banner watchers follow it.
+  void _saveRetracts() {
+    _syncRefusedWatchers();
+    SharedPreferences.getInstance()
+        .then((p) => p.setString(_retractsKey, jsonEncode(_retracts.encode())))
+        .then((_) {}, onError: (Object e) => debugPrint('pending retracts not saved: $e'));
+  }
+
+  /// Watches each report behind a refused-retract banner, so the banner goes
+  /// as soon as the report is cleared, retracted, deleted or expires (RT-24).
+  /// A watcher per document, not the active feed: a report missing from that
+  /// feed could equally be one whose retract is still queued locally, and
+  /// that must not be read as "gone".
+  void _syncRefusedWatchers() {
+    final ids = {for (final r in _retracts.refusedList) r.hazardId};
+    for (final id in _refusedWatch.keys.where((id) => !ids.contains(id)).toList()) {
+      _refusedWatch.remove(id)?.cancel();
+    }
+    for (final id in ids.where((id) => !_refusedWatch.containsKey(id))) {
+      _refusedWatch[id] = FirebaseFirestore.instance
+          .collection('hazards')
+          .doc(id)
+          .snapshots(includeMetadataChanges: true)
+          .listen((doc) {
+        // Only the server's word counts; a cached or locally edited copy
+        // says nothing about what other phones are showing.
+        if (doc.metadata.isFromCache || doc.metadata.hasPendingWrites) return;
+        final d = doc.data();
+        final t = d?['timestamp'];
+        final withdrawn = _retracts.withdrawIfGone(
+          id,
+          exists: doc.exists,
+          status: d?['status'] as String?,
+          time: t is Timestamp ? t.toDate() : null,
+          now: DateTime.now(),
+        );
+        if (withdrawn) {
+          _saveRetracts();
+          if (mounted) setState(() {});
+        }
+      }, onError: (Object e) => debugPrint('refused report watch failed: $e'));
+    }
+  }
+
+  /// A retract from an earlier run that the server refused shows up as the
+  /// report coming back into the active feed. See PendingRetractTracker.
+  void _checkRefusedRetracts(QuerySnapshot<Map<String, dynamic>> snap) {
+    var changed = false;
+    for (final doc in snap.docs) {
+      if (!_retracts.refusedOnReload(
+        doc.id,
+        fromServer: !snap.metadata.isFromCache,
+        hasPendingWrites: doc.metadata.hasPendingWrites,
+      )) {
+        continue;
+      }
+      final h = _parseHazard(doc.id, doc.data());
+      _retracts.refused(RefusedRetract(doc.id, h?.objectType ?? 'unknown', h?.time));
+      changed = true;
+    }
+    if (changed) {
+      _saveRetracts();
+      if (mounted) setState(() {});
+    }
   }
 
   static List<String> _stringList(dynamic raw) {
@@ -635,6 +741,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (lat is! num || lon is! num) return null;
     final t = d['timestamp'];
     final clearedT = d['cleared_at'];
+    final retractedT = d['retracted_at'];
     final reportedBy = (d['reported_by'] as String?) ?? '';
     final dist = d['distance_m'], conf = d['confidence'];
     return Hazard(
@@ -659,6 +766,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       clearedAt: clearedT is Timestamp
           ? clearedT.toDate()
           : (clearedT is String ? DateTime.tryParse(clearedT) : null),
+      retractedAt: retractedT is Timestamp
+          ? retractedT.toDate()
+          : (retractedT is String ? DateTime.tryParse(retractedT) : null),
+      retractedByUid: d['retracted_by_uid'] as String?,
       pendingSend: pendingSend,
     );
   }
@@ -817,7 +928,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// Writes to Firestore without leaving the driver waiting: with no signal the
   /// change is kept on the phone and uploaded later.
-  Future<void> _write(Future<void> write, String done, String queued) async {
+  /// [failed], if given, replaces the raw error text when the write is refused.
+  Future<void> _write(Future<void> write, String done, String queued, {String? failed}) async {
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _saving = true);
     try {
@@ -826,7 +938,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     } on TimeoutException {
       messenger.showSnackBar(SnackBar(content: Text(queued)));
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('FAILED: $e')));
+      messenger.showSnackBar(SnackBar(content: Text(failed ?? 'FAILED: $e')));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -901,6 +1013,56 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  /// Withdraws a report this driver made. Not a clear: no claim is made about
+  /// the line, so no vote is needed. Writes a status, never a delete, so the
+  /// record of the mistake survives - a report that was retracted is evidence
+  /// about the reporting interface, not noise to be hidden.
+  ///
+  /// The feed filters status == 'active', so a retracted report drops off
+  /// every phone with no further change. firestore.rules repeats every check
+  /// in [canRetract] and refuses the write if any no longer holds.
+  ///
+  /// A retract that the server refuses must be visible. The report returning
+  /// is the safe outcome, but the driver was already told it was removed, so
+  /// silence here leaves them believing a warning is gone when every other
+  /// phone still shows it. Refusal - the window closed while the write sat in
+  /// the offline queue, or another driver confirmed the report meanwhile -
+  /// raises a banner that stays until the driver taps it, and survives a
+  /// restart (PendingRetractTracker).
+  Future<void> _retractReport(Hazard h) async {
+    final l10n = AppLocalizations.of(context)!;
+    _retracts.sent(h.id, DateTime.now());
+    _saveRetracts();
+    final write = FirebaseFirestore.instance.collection('hazards').doc(h.id).update({
+      'status': 'retracted',
+      'retracted_at': FieldValue.serverTimestamp(),
+      'retracted_by_uid': currentUid,
+    });
+    write.then(
+      (_) {
+        _retracts.accepted(h.id);
+        _saveRetracts();
+        // Once retracted the report leaves the active feed, so the listener
+        // never sees it again to clear its "not yet sent" mark. Writes upload
+        // in order: if this one landed, so did the report itself.
+        _pendingReports.confirmSent(h.id);
+        if (mounted) setState(() {});
+      },
+      onError: (Object e) {
+        debugPrint('retract refused: $e');
+        _retracts.refused(RefusedRetract(h.id, h.objectType, h.time));
+        _saveRetracts();
+        if (mounted) setState(() {});
+      },
+    );
+    await _write(
+      write,
+      l10n.retractDone,
+      l10n.retractQueued,
+      failed: l10n.retractRefusedBanner,
+    );
+  }
+
   /// Displays queued "Still there?" prompts one at a time when no STOP alert is active.
   void _drainPassPrompts() {
     if (_passPromptOpen || _stopAlert != null || _pendingPassPrompts.isEmpty || !mounted) return;
@@ -927,9 +1089,31 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _showHazard(Hazard h) async {
-    final clear = await showHazardDetail(context, row: _row(h));
-    if (!clear || !mounted) return;
-    await _submitHazardAnswer(h, HazardPassAnswer.cleared);
+    final action = await showHazardDetail(
+      context,
+      row: _row(h),
+      canRetract: canRetract(h, uid: currentUid, now: DateTime.now()),
+    );
+    if (action == null || !mounted) return;
+    switch (action) {
+      case HazardDetailAction.cleared:
+        await _submitHazardAnswer(h, HazardPassAnswer.cleared);
+      case HazardDetailAction.retract:
+        if (!await confirmRetract(context, hazard: h) || !mounted) return;
+        final l10n = AppLocalizations.of(context)!;
+        // The sheet and the dialogue can stay open for a while: check again
+        // against the latest copy. Someone may have confirmed it meanwhile, or
+        // the window may have closed. The rule would refuse; say so plainly.
+        final latest = _hazards.cast<Hazard?>().firstWhere(
+              (item) => item?.id == h.id,
+              orElse: () => null,
+            );
+        if (latest == null || !canRetract(latest, uid: currentUid, now: DateTime.now())) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l10n.retractNotAllowed)));
+          return;
+        }
+        await _retractReport(latest);
+    }
   }
 
   Future<void> _showList() async {
@@ -1143,6 +1327,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   _topBar(),
                   _staleOfflineBanner(),
                   _pendingOverdueBanner(),
+                  ..._refusedRetractBanners(),
                   Align(
                     alignment: Alignment.centerLeft,
                     child: Padding(
@@ -1397,13 +1582,27 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _showBubble() async {
     if (!await FlutterOverlayWindow.isPermissionGranted()) return;
     if (await FlutterOverlayWindow.isActive()) return;
+    // Device pixels, not dp: ~92% of screen width and ~180 dp tall so the
+    // redesigned white navigation card has clear room for the dot rail, status
+    // details, and live railway map without covering the host app.
+    var widthPx = 1000;
+    var heightPx = 500;
+    if (mounted) {
+      final view = View.of(context);
+      final dpr = view.devicePixelRatio;
+      final screenWidthPx = view.physicalSize.width;
+      if (dpr > 0 && screenWidthPx > 0) {
+        widthPx = (screenWidthPx * 0.92).round().clamp(
+          (310 * dpr).round(),
+          (390 * dpr).round(),
+        );
+        heightPx = (182 * dpr).round();
+      }
+    }
     await FlutterOverlayWindow.showOverlay(
-      // Device pixels, not dp: nearly full width and about 110 dp tall. A
-      // wide, short band reads in one glance and blocks little of the host
-      // app. Still draggable.
-      height: 300,
-      width: 1000,
-      alignment: OverlayAlignment.topRight,
+      height: heightPx,
+      width: widthPx,
+      alignment: OverlayAlignment.topCenter,
       flag: OverlayFlag.defaultFlag,          // tappable
       enableDrag: true,                       // driver moves it anywhere
       positionGravity: PositionGravity.none,  // and it stays there
@@ -1460,7 +1659,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       gpsOk: pos != null && _gpsProblem == null,
       lat: pos?.latitude,
       lon: pos?.longitude,
-      headingDeg: pos == null ? null : usableHeading(pos.heading, pos.speed),
+      headingDeg: pos == null ? null : (usableHeading(pos.heading, pos.speed) ?? _lastHeading),
       speedKmh: pos == null || pos.speed < 0 ? null : pos.speed * 3.6,
       fixAt: pos?.timestamp,
       ahead: ahead,
@@ -1608,6 +1807,63 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ],
       ),
     );
+  }
+
+  /// One banner per retract the server refused. Not a snackbar: it must not
+  /// vanish while the driver is looking at the line. Tapping it is the only
+  /// way to dismiss it.
+  List<Widget> _refusedRetractBanners() {
+    final refused = _retracts.refusedList;
+    if (refused.isEmpty) return const [];
+    final l10n = AppLocalizations.of(context)!;
+    const style = TextStyle(
+      color: Colors.white,
+      fontSize: 12.5,
+      fontWeight: FontWeight.w700,
+      fontFamilyFallback: scriptFontFallbacks,
+    );
+    return [
+      for (final r in refused)
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            setState(() => _retracts.dismiss(r.hazardId));
+            _saveRetracts();
+          },
+          child: Container(
+            width: double.infinity,
+            margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: RG.brand,
+              borderRadius: BorderRadius.circular(14),
+              boxShadow: cardShadow,
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.report_rounded, color: Colors.white, size: 20),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(l10n.retractRefusedBanner, style: style),
+                      const SizedBox(height: 2),
+                      Text(
+                        l10n.retractRefusedWhich(
+                          localizedHazardType(l10n, r.objectType),
+                          r.reportedAt == null ? '?' : hhmm(r.reportedAt!),
+                        ),
+                        style: style.copyWith(fontWeight: FontWeight.w500, fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+    ];
   }
 
   /// Top-bar area chip showing how many driver reports are waiting to send.

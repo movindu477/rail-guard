@@ -59,3 +59,20 @@ btnSaveChanges,Save Changes,වෙනස්කම් සුරකින්න,�
 btnStartDuty,Sign Up & Start Duty,ලියාපදිංචි වී රාජකාරිය අරඹන්න,பதிவு செய்து பணியை தொடங்கு,no
 labelLanguage,LANGUAGE,භාෂාව,மொழி,no
 unreviewedTranslationNotice,Sinhala and Tamil text has not yet been checked by a native speaker.,Sinhala and Tamil text has not yet been checked by a native speaker.,Sinhala and Tamil text has not yet been checked by a native speaker.,no
+retractRemoveMyReport,Remove my report,මගේ වාර්තාව ඉවත් කරන්න,எனது புகாரை நீக்கு,no
+retractReportedByMistake,Reported by mistake,වැරදීමකින් වාර්තා කළේ,தவறுதலாக புகாரளிக்கப்பட்டது,no
+retractConfirmTitle,Remove your report?,ඔබේ වාර්තාව ඉවත් කරන්නද?,உங்கள் புகாரை நீக்கவா?,no
+retractConfirmBody,"This withdraws your ""{hazard}"" report because it was made by mistake. It does not say the line is clear.
+
+Other trains will stop being warned about it. If anything is on the line, keep the report.","මෙය වැරදීමකින් කළ ඔබේ ""{hazard}"" වාර්තාව ආපසු ගනී. මාර්ගය පැහැදිලි බව මින් නොකියයි.
+
+වෙනත් දුම්රියවලට මේ ගැන තවදුරටත් අනතුරු ඇඟවීම් නොලැබේ. මාර්ගයේ යමක් ඇත්නම්, වාර්තාව තබා ගන්න.","தவறுதலாகச் செய்யப்பட்ட உங்கள் ""{hazard}"" புகாரை இது திரும்பப் பெறுகிறது. பாதை தெளிவாக உள்ளது என்று இது கூறவில்லை.
+
+மற்ற ரயில்களுக்கு இது பற்றி இனி எச்சரிக்கை வழங்கப்படாது. பாதையில் ஏதேனும் இருந்தால், புகாரை வைத்திருங்கள்.",no
+retractKeep,Keep report,වාර්තාව තබා ගන්න,புகாரை வைத்திரு,no
+retractConfirm,Remove report,වාර්තාව ඉවත් කරන්න,புகாரை நீக்கு,no
+retractDone,Your report was removed,ඔබේ වාර්තාව ඉවත් කරන ලදී,உங்கள் புகார் நீக்கப்பட்டது,no
+retractQueued,Removal saved on the phone; uploads when signal returns. You will be told if it is refused.,ඉවත් කිරීම දුරකථනයේ සුරකින ලදී; සංඥා ලැබුණු විට යවනු ලැබේ. එය ප්‍රතික්ෂේප වුවහොත් ඔබට දන්වනු ලැබේ.,நீக்கம் தொலைபேசியில் சேமிக்கப்பட்டது; சிக்னல் கிடைத்ததும் அனுப்பப்படும். அது மறுக்கப்பட்டால் உங்களுக்குத் தெரிவிக்கப்படும்.,no
+retractNotAllowed,"Cannot remove: another driver has confirmed it, or more than 5 minutes have passed. Nothing was changed.","ඉවත් කළ නොහැක: වෙනත් රියදුරෙකු එය තහවුරු කර ඇත, නැතහොත් මිනිත්තු 5කට වඩා ගත වී ඇත. කිසිවක් වෙනස් නොකෙරිණි.","நீக்க முடியாது: மற்றொரு ஓட்டுநர் இதை உறுதிப்படுத்தியுள்ளார், அல்லது 5 நிமிடங்களுக்கு மேல் ஆகிவிட்டது. எதுவும் மாற்றப்படவில்லை.",no
+retractRefusedBanner,Your report could not be removed. It is still showing to other drivers.,ඔබේ වාර්තාව ඉවත් කළ නොහැකි විය. එය තවමත් වෙනත් රියදුරන්ට පෙන්වයි.,உங்கள் புகாரை நீக்க முடியவில்லை. இது இன்னும் மற்ற ஓட்டுநர்களுக்குக் காட்டப்படுகிறது.,no
+retractRefusedWhich,"{hazard}, reported at {time}. Tap to dismiss.","{hazard}, {time} ට වාර්තා කළේ. වැසීමට තට්ටු කරන්න.","{hazard}, {time} இல் புகாரளிக்கப்பட்டது. மூட தட்டவும்.",no

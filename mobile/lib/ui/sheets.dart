@@ -2,6 +2,8 @@
 //   showReportSheet   - what is it (4 types), then how bad (2 severities): two taps
 //   showHazardList    - active hazards as a timeline, most urgent first
 //   showHazardDetail  - everything about one hazard, with "Mark as cleared"
+//                       and, for the driver's own fresh report, "Remove my report"
+//   confirmRetract    - "Remove your report?" before anything is written
 //   showTrainList     - other trains on the line, nearest first
 //   showTrainDetail   - driver, train number, service, speed, age and distance
 
@@ -415,11 +417,19 @@ Widget _fact(IconData icon, String text, {Color colour = RG.text}) => Padding(
   ),
 );
 
-/// Everything the driver needs about one hazard. Returns true if the driver
-/// chose "Mark as cleared".
-Future<bool> showHazardDetail(
+/// What the driver chose in [showHazardDetail].
+///
+/// Deliberately two separate acts. [cleared] says the line is safe and needs
+/// votes; [retract] says "I was wrong" and claims nothing about the line.
+enum HazardDetailAction { cleared, retract }
+
+/// Everything the driver needs about one hazard. Returns the action chosen,
+/// or null if the sheet was closed. "Remove my report" is offered only when
+/// [canRetract] is true (lifecycle.dart decides; firestore.rules enforces).
+Future<HazardDetailAction?> showHazardDetail(
   BuildContext context, {
   required HazardRow row,
+  bool canRetract = false,
 }) async {
   final h = row.hazard;
   final t = typeInfo(h.objectType);
@@ -428,7 +438,7 @@ Future<bool> showHazardDetail(
   final colour = row.level == AlertLevel.none
       ? t.colour
       : levelColour(row.level);
-  final cleared = await _sheet<bool>(
+  return _sheet<HazardDetailAction>(
     context,
     (ctx) => SingleChildScrollView(
       padding: const EdgeInsets.only(bottom: 14),
@@ -561,16 +571,74 @@ Future<bool> showHazardDetail(
                   foregroundColor: Colors.white,
                   shape: const StadiumBorder(),
                 ),
-                onPressed: () => Navigator.pop(ctx, true),
+                onPressed: () => Navigator.pop(ctx, HazardDetailAction.cleared),
                 child: Text(AppLocalizations.of(ctx)!.btnMarkCleared, style: TS.button),
               ),
             ),
           ),
+          // Retraction must not look like clearing: one says the line is
+          // safe, the other says the report was wrong. A hurried tap on the
+          // wrong one must not assert safety, so this is a quiet text button
+          // set apart below the filled pill, with a different icon and colour,
+          // and it confirms before anything is written.
+          if (canRetract) ...[
+            const SizedBox(height: 18),
+            const Divider(height: 1, indent: 40, endIndent: 40),
+            const SizedBox(height: 8),
+            TextButton.icon(
+              style: TextButton.styleFrom(
+                foregroundColor: RG.textDim,
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+              ),
+              onPressed: () => Navigator.pop(ctx, HazardDetailAction.retract),
+              icon: const Icon(Icons.undo_rounded, size: 20),
+              label: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    AppLocalizations.of(ctx)!.retractRemoveMyReport,
+                    style: TS.body.copyWith(
+                      color: RG.textDim,
+                      fontWeight: FontWeight.w600,
+                      decoration: TextDecoration.underline,
+                    ),
+                  ),
+                  Text(AppLocalizations.of(ctx)!.retractReportedByMistake, style: TS.small),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     ),
   );
-  return cleared ?? false;
+}
+
+/// Asks before withdrawing the driver's own report. Returns true only on an
+/// explicit "Remove report"; dismissing the dialogue keeps the report.
+Future<bool> confirmRetract(BuildContext context, {required Hazard hazard}) async {
+  final l10n = AppLocalizations.of(context)!;
+  final label = localizedHazardType(l10n, hazard.objectType);
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(l10n.retractConfirmTitle),
+      content: Text(l10n.retractConfirmBody(label)),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: Text(l10n.retractKeep),
+        ),
+        TextButton(
+          style: TextButton.styleFrom(foregroundColor: RG.danger),
+          onPressed: () => Navigator.pop(ctx, true),
+          child: Text(l10n.retractConfirm),
+        ),
+      ],
+    ),
+  );
+  return ok ?? false;
 }
 
 /// Prompt shown after passing a hazard along the track: "Still there?"

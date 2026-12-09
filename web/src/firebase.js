@@ -71,7 +71,8 @@ export function subscribeHazards(onData, onError) {
             tsMs: toMs(d.timestamp),
           }
         })
-        .filter((h) => h.status !== 'cleared')
+        // Only live reports: 'cleared' and 'retracted' both leave the map.
+        .filter((h) => h.status === 'active')
         .sort((a, b) => (b.tsMs || 0) - (a.tsMs || 0))
       onData(list)
     },

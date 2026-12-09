@@ -200,4 +200,44 @@ class AppLocalizationsTa extends AppLocalizations {
   @override
   String get unreviewedTranslationNotice =>
       'Sinhala and Tamil text has not yet been checked by a native speaker.';
+
+  @override
+  String get retractRemoveMyReport => 'எனது புகாரை நீக்கு';
+
+  @override
+  String get retractReportedByMistake => 'தவறுதலாக புகாரளிக்கப்பட்டது';
+
+  @override
+  String get retractConfirmTitle => 'உங்கள் புகாரை நீக்கவா?';
+
+  @override
+  String retractConfirmBody(String hazard) {
+    return 'தவறுதலாகச் செய்யப்பட்ட உங்கள் \"$hazard\" புகாரை இது திரும்பப் பெறுகிறது. பாதை தெளிவாக உள்ளது என்று இது கூறவில்லை.\n\nமற்ற ரயில்களுக்கு இது பற்றி இனி எச்சரிக்கை வழங்கப்படாது. பாதையில் ஏதேனும் இருந்தால், புகாரை வைத்திருங்கள்.';
+  }
+
+  @override
+  String get retractKeep => 'புகாரை வைத்திரு';
+
+  @override
+  String get retractConfirm => 'புகாரை நீக்கு';
+
+  @override
+  String get retractDone => 'உங்கள் புகார் நீக்கப்பட்டது';
+
+  @override
+  String get retractQueued =>
+      'நீக்கம் தொலைபேசியில் சேமிக்கப்பட்டது; சிக்னல் கிடைத்ததும் அனுப்பப்படும். அது மறுக்கப்பட்டால் உங்களுக்குத் தெரிவிக்கப்படும்.';
+
+  @override
+  String get retractNotAllowed =>
+      'நீக்க முடியாது: மற்றொரு ஓட்டுநர் இதை உறுதிப்படுத்தியுள்ளார், அல்லது 5 நிமிடங்களுக்கு மேல் ஆகிவிட்டது. எதுவும் மாற்றப்படவில்லை.';
+
+  @override
+  String get retractRefusedBanner =>
+      'உங்கள் புகாரை நீக்க முடியவில்லை. இது இன்னும் மற்ற ஓட்டுநர்களுக்குக் காட்டப்படுகிறது.';
+
+  @override
+  String retractRefusedWhich(String hazard, String time) {
+    return '$hazard, $time இல் புகாரளிக்கப்பட்டது. மூட தட்டவும்.';
+  }
 }

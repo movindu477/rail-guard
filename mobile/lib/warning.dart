@@ -73,7 +73,7 @@ class Hazard {
   final double? confidence; // auto reports: detector confidence
 
   // Lifecycle fields (Step 5)
-  final String status; // 'active' or 'cleared'
+  final String status; // 'active', 'cleared', or 'retracted' (withdrawn by its reporter)
   final String? reportedByUid; // Firebase Auth uid of reporting driver, if any
   final List<String> confirmedByUids; // drivers who answered "Still there"
   final List<String> notSeenByUids; // drivers who answered "Did not see"
@@ -81,6 +81,8 @@ class Hazard {
   final String? clearedBy; // unit id that finalized the clear
   final String? clearedByUid; // driver uid that finalized the clear
   final DateTime? clearedAt;
+  final DateTime? retractedAt; // set when the reporter withdrew it
+  final String? retractedByUid;
 
   /// True when this report is queued locally and has not yet been confirmed by Firestore.
   final bool pendingSend;
@@ -104,6 +106,8 @@ class Hazard {
     this.clearedBy,
     this.clearedByUid,
     this.clearedAt,
+    this.retractedAt,
+    this.retractedByUid,
     this.pendingSend = false,
   });
 
@@ -124,6 +128,8 @@ class Hazard {
     String? clearedBy,
     String? clearedByUid,
     DateTime? clearedAt,
+    DateTime? retractedAt,
+    String? retractedByUid,
     bool? pendingSend,
   }) => Hazard(
     id: id,
@@ -144,6 +150,8 @@ class Hazard {
     clearedBy: clearedBy ?? this.clearedBy,
     clearedByUid: clearedByUid ?? this.clearedByUid,
     clearedAt: clearedAt ?? this.clearedAt,
+    retractedAt: retractedAt ?? this.retractedAt,
+    retractedByUid: retractedByUid ?? this.retractedByUid,
     pendingSend: pendingSend ?? this.pendingSend,
   );
 }

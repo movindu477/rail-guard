@@ -59,5 +59,16 @@
   "btnSaveChanges": "மாற்றங்களை சேமி",
   "btnStartDuty": "பதிவு செய்து பணியை தொடங்கு",
   "labelLanguage": "மொழி",
-  "unreviewedTranslationNotice": "Sinhala and Tamil text has not yet been checked by a native speaker."
+  "unreviewedTranslationNotice": "Sinhala and Tamil text has not yet been checked by a native speaker.",
+  "retractRemoveMyReport": "எனது புகாரை நீக்கு",
+  "retractReportedByMistake": "தவறுதலாக புகாரளிக்கப்பட்டது",
+  "retractConfirmTitle": "உங்கள் புகாரை நீக்கவா?",
+  "retractConfirmBody": "தவறுதலாகச் செய்யப்பட்ட உங்கள் \"{hazard}\" புகாரை இது திரும்பப் பெறுகிறது. பாதை தெளிவாக உள்ளது என்று இது கூறவில்லை.\n\nமற்ற ரயில்களுக்கு இது பற்றி இனி எச்சரிக்கை வழங்கப்படாது. பாதையில் ஏதேனும் இருந்தால், புகாரை வைத்திருங்கள்.",
+  "retractKeep": "புகாரை வைத்திரு",
+  "retractConfirm": "புகாரை நீக்கு",
+  "retractDone": "உங்கள் புகார் நீக்கப்பட்டது",
+  "retractQueued": "நீக்கம் தொலைபேசியில் சேமிக்கப்பட்டது; சிக்னல் கிடைத்ததும் அனுப்பப்படும். அது மறுக்கப்பட்டால் உங்களுக்குத் தெரிவிக்கப்படும்.",
+  "retractNotAllowed": "நீக்க முடியாது: மற்றொரு ஓட்டுநர் இதை உறுதிப்படுத்தியுள்ளார், அல்லது 5 நிமிடங்களுக்கு மேல் ஆகிவிட்டது. எதுவும் மாற்றப்படவில்லை.",
+  "retractRefusedBanner": "உங்கள் புகாரை நீக்க முடியவில்லை. இது இன்னும் மற்ற ஓட்டுநர்களுக்குக் காட்டப்படுகிறது.",
+  "retractRefusedWhich": "{hazard}, {time} இல் புகாரளிக்கப்பட்டது. மூட தட்டவும்."
 }

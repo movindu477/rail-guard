@@ -235,4 +235,129 @@ void main() {
       expect(pending.overdueWarningText(_t0.add(const Duration(minutes: 6))), isNull);
     });
   });
+
+  // A refused retract must never go silent: the driver was told the report
+  // was going, so they must be told when it comes back.
+  group('PendingRetractTracker: a refused retract stays visible', () {
+    test('in-run refusal raises a banner entry; accepted retract leaves none', () {
+      final t = PendingRetractTracker()
+        ..sent('h-1', _t0)
+        ..sent('h-2', _t0);
+      t.accepted('h-1');
+      t.refused(RefusedRetract('h-2', 'animal', _t0));
+      expect(t.isSent('h-1'), isFalse);
+      expect(t.isSent('h-2'), isFalse);
+      expect(t.refusedList.map((r) => r.hazardId), ['h-2']);
+    });
+
+    test('housekeeping (prune) never drops a banner entry; dismiss does', () {
+      final t = PendingRetractTracker()..refused(RefusedRetract('h-1', 'animal', _t0));
+      t.prune(_t0.add(const Duration(hours: 5)));
+      expect(t.refusedList, hasLength(1));
+      t.dismiss('h-1');
+      expect(t.refusedList, isEmpty);
+    });
+
+    test('retract from this run is never judged from the feed (its future is exact)', () {
+      final t = PendingRetractTracker()..sent('h-1', _t0);
+      expect(t.refusedOnReload('h-1', fromServer: true, hasPendingWrites: false), isFalse);
+    });
+
+    test('after a restart: report back in a server snapshot means refused', () {
+      final before = PendingRetractTracker()..sent('h-1', _t0);
+      final after = PendingRetractTracker()..restore(before.encode());
+      expect(after.isSent('h-1'), isTrue);
+      expect(after.refusedOnReload('h-1', fromServer: true, hasPendingWrites: false), isTrue);
+    });
+
+    test('after a restart: cached data or a pending local write proves nothing', () {
+      final t = PendingRetractTracker()..restore((PendingRetractTracker()..sent('h-1', _t0)).encode());
+      expect(t.refusedOnReload('h-1', fromServer: false, hasPendingWrites: false), isFalse);
+      expect(t.refusedOnReload('h-1', fromServer: true, hasPendingWrites: true), isFalse);
+      expect(t.refusedOnReload('h-other', fromServer: true, hasPendingWrites: false), isFalse);
+    });
+
+    test('refused banners survive a restart', () {
+      final before = PendingRetractTracker()..refused(RefusedRetract('h-1', 'person', _t0));
+      final after = PendingRetractTracker()..restore(before.encode());
+      final r = after.refusedList.single;
+      expect(r.hazardId, 'h-1');
+      expect(r.objectType, 'person');
+      expect(r.reportedAt, _t0.toLocal());
+    });
+
+    test('unanswered retracts are forgotten once the report would have expired anyway', () {
+      final t = PendingRetractTracker()..sent('h-1', _t0);
+      t.prune(_t0.add(hazardMaxAge));
+      expect(t.isSent('h-1'), isTrue);
+      t.prune(_t0.add(hazardMaxAge + const Duration(seconds: 1)));
+      expect(t.isSent('h-1'), isFalse);
+    });
+
+    // RT-24: the banner says the report "is still showing to other drivers".
+    // It must go by itself the moment that stops being true.
+    group('RT-24 the banner withdraws itself', () {
+      PendingRetractTracker refusedAt(DateTime t) =>
+          PendingRetractTracker()..refused(RefusedRetract('h-1', 'animal', t));
+
+      test('still active on the server: the banner stays', () {
+        final t = refusedAt(_t0);
+        final went = t.withdrawIfGone('h-1',
+            exists: true, status: 'active', time: _t0, now: _t0.add(const Duration(minutes: 6)));
+        expect(went, isFalse);
+        expect(t.refusedList, hasLength(1));
+      });
+
+      test('another driver cleared it: the banner goes', () {
+        final t = refusedAt(_t0);
+        expect(t.withdrawIfGone('h-1', exists: true, status: 'cleared', time: _t0, now: _t0), isTrue);
+        expect(t.refusedList, isEmpty);
+      });
+
+      test('retracted after all, or deleted: the banner goes', () {
+        final a = refusedAt(_t0);
+        expect(a.withdrawIfGone('h-1', exists: true, status: 'retracted', now: _t0), isTrue);
+        final b = refusedAt(_t0);
+        expect(b.withdrawIfGone('h-1', exists: false, now: _t0), isTrue);
+        expect(a.refusedList, isEmpty);
+        expect(b.refusedList, isEmpty);
+      });
+
+      test('expired off every map: the banner goes', () {
+        final t = refusedAt(_t0);
+        expect(t.withdrawExpired(_t0.add(hazardMaxAge)), 0);
+        expect(t.withdrawExpired(_t0.add(hazardMaxAge + const Duration(seconds: 1))), 1);
+        expect(t.refusedList, isEmpty);
+      });
+
+      test('"Still there" refreshed it: expiry runs from the refreshed time', () {
+        final t = refusedAt(_t0);
+        final refreshed = _t0.add(const Duration(minutes: 20));
+        t.withdrawIfGone('h-1', exists: true, status: 'active', time: refreshed, now: refreshed);
+        expect(t.withdrawExpired(_t0.add(hazardMaxAge + const Duration(minutes: 1))), 0);
+        expect(t.refusedList, hasLength(1));
+        expect(t.withdrawExpired(refreshed.add(hazardMaxAge + const Duration(seconds: 1))), 1);
+      });
+
+      test('a withdrawn banner does not come back after a restart', () {
+        final t = refusedAt(_t0)..withdrawIfGone('h-1', exists: true, status: 'cleared', now: _t0);
+        final after = PendingRetractTracker()..restore(t.encode());
+        expect(after.refusedList, isEmpty);
+      });
+
+      test('news about a report with no banner changes nothing', () {
+        final t = refusedAt(_t0);
+        expect(t.withdrawIfGone('h-other', exists: false, now: _t0), isFalse);
+        expect(t.refusedList, hasLength(1));
+      });
+    });
+
+    test('malformed saved data is ignored, not thrown', () {
+      final t = PendingRetractTracker()
+        ..restore({'sent': 'nonsense', 'refused': {'h-1': 3}})
+        ..restore({'sent': {'h-2': 'x'}});
+      expect(t.isSent('h-2'), isFalse);
+      expect(t.refusedList, isEmpty);
+    });
+  });
 }

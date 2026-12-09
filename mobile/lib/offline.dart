@@ -249,3 +249,157 @@ class PendingReportTracker {
         'trains behind have NOT been warned.';
   }
 }
+
+/// A report whose retraction the server refused. Kept until the driver taps
+/// the banner away.
+class RefusedRetract {
+  final String hazardId;
+  final String objectType;
+  final DateTime? reportedAt;
+  const RefusedRetract(this.hazardId, this.objectType, this.reportedAt);
+}
+
+/// Retractions this phone has sent that the server has not yet accepted, and
+/// the ones it refused.
+///
+/// A retract made offline is queued, and the driver is told so. When signal
+/// returns the server can still refuse it: the 5-minute window has closed, or
+/// another driver confirmed the report in the meantime. Firestore then puts
+/// the report back without a word. That is the safe outcome, but the driver
+/// was told the report was going, so silence would leave them believing a
+/// warning is gone that every other phone still shows.
+///
+/// While the app keeps running, the write's own future reports the refusal.
+/// After a restart that future is gone, so this state is saved on the phone
+/// ([encode]/[restore]) and a refusal is recognised instead by the report
+/// coming back: active, confirmed by the server, no local write pending.
+class PendingRetractTracker {
+  final Map<String, DateTime> _sent = {}; // hazard id -> when the retract was sent
+  final Set<String> _fromEarlierRun = {}; // restored: no write future to listen to
+  final Map<String, RefusedRetract> _refused = {};
+
+  /// Records a retract just sent in this run.
+  void sent(String hazardId, DateTime at) {
+    _sent[hazardId] = at;
+    _fromEarlierRun.remove(hazardId);
+  }
+
+  /// The server accepted the retract.
+  void accepted(String hazardId) {
+    _sent.remove(hazardId);
+    _fromEarlierRun.remove(hazardId);
+  }
+
+  /// The server refused the retract; the report is live again.
+  void refused(RefusedRetract r) {
+    _sent.remove(r.hazardId);
+    _fromEarlierRun.remove(r.hazardId);
+    _refused[r.hazardId] = r;
+  }
+
+  /// The driver tapped the banner.
+  void dismiss(String hazardId) {
+    _refused.remove(hazardId);
+    _liveTime.remove(hazardId);
+  }
+
+  /// Latest report time seen from the server per refused report. "Still
+  /// there" refreshes a report's time, so expiry runs from here, not from
+  /// when it was first reported. Not persisted: the watcher refills it.
+  final Map<String, DateTime> _liveTime = {};
+
+  /// The banner says the report "is still showing to other drivers". This
+  /// withdraws it the moment that stops being true - the report was cleared,
+  /// retracted or deleted, or has expired off every map - so it never goes on
+  /// asserting a state of the line that has since changed. Feed it only
+  /// server data with no local write pending. Returns true if a banner went.
+  bool withdrawIfGone(
+    String hazardId, {
+    required bool exists,
+    String? status,
+    DateTime? time,
+    required DateTime now,
+  }) {
+    if (!_refused.containsKey(hazardId)) return false;
+    if (exists && time != null) _liveTime[hazardId] = time;
+    final gone = !exists || (status ?? 'active') != 'active';
+    if (gone) {
+      _refused.remove(hazardId);
+      _liveTime.remove(hazardId);
+      return true;
+    }
+    return withdrawExpired(now) > 0;
+  }
+
+  /// Withdraws banners whose report has aged past [hazardMaxAge]: other
+  /// phones stop showing it then, so the banner's claim is no longer true.
+  /// Returns how many went.
+  int withdrawExpired(DateTime now) {
+    final expired = [
+      for (final r in _refused.values)
+        if ((_liveTime[r.hazardId] ?? r.reportedAt) case final t?
+            when now.difference(t) > hazardMaxAge)
+          r.hazardId,
+    ];
+    for (final id in expired) {
+      _refused.remove(id);
+      _liveTime.remove(id);
+    }
+    return expired.length;
+  }
+
+  bool isSent(String hazardId) => _sent.containsKey(hazardId);
+
+  List<RefusedRetract> get refusedList => _refused.values.toList();
+
+  /// True if a report seen in the hazard feed shows that a retract sent in an
+  /// earlier run was refused. Only server-confirmed data with no local write
+  /// pending counts: while the retract is still queued the report is hidden
+  /// from the feed by the local copy, so it can only reappear once the server
+  /// has said no. Retracts from this run are left to their write future, which
+  /// is exact; this check could race a snapshot already in flight.
+  bool refusedOnReload(String hazardId, {required bool fromServer, required bool hasPendingWrites}) =>
+      _fromEarlierRun.contains(hazardId) && fromServer && !hasPendingWrites;
+
+  /// Forgets retracts old enough that the report has expired off every map
+  /// anyway ([hazardMaxAge]); an accepted retract from an earlier run is never
+  /// otherwise heard of again. Refused entries stay until dismissed.
+  void prune(DateTime now) =>
+      _sent.removeWhere((id, at) => now.difference(at) > hazardMaxAge);
+
+  Map<String, dynamic> encode() => {
+    'sent': {for (final e in _sent.entries) e.key: e.value.millisecondsSinceEpoch},
+    'refused': {
+      for (final r in _refused.values)
+        r.hazardId: {'type': r.objectType, 'at': r.reportedAt?.millisecondsSinceEpoch},
+    },
+  };
+
+  /// Loads state saved by [encode]. Every sent entry becomes one from an
+  /// earlier run. Malformed data is ignored rather than thrown.
+  void restore(Map<String, dynamic> data) {
+    final sent = data['sent'];
+    if (sent is Map) {
+      for (final e in sent.entries) {
+        if (e.key is String && e.value is int) {
+          _sent[e.key as String] = DateTime.fromMillisecondsSinceEpoch(e.value as int);
+          _fromEarlierRun.add(e.key as String);
+        }
+      }
+    }
+    final refused = data['refused'];
+    if (refused is Map) {
+      for (final e in refused.entries) {
+        final v = e.value;
+        if (e.key is String && v is Map) {
+          final at = v['at'];
+          _refused[e.key as String] = RefusedRetract(
+            e.key as String,
+            v['type'] is String ? v['type'] as String : 'unknown',
+            at is int ? DateTime.fromMillisecondsSinceEpoch(at) : null,
+          );
+        }
+      }
+    }
+  }
+}
