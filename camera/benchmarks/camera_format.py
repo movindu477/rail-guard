@@ -10,7 +10,7 @@ for backend, name in [(cv2.CAP_DSHOW, "DSHOW"), (cv2.CAP_MSMF, "MSMF")]:
         print(f"{name}: could not open")
         continue
     print(f"{name} default format: {fourcc_str(cap.get(cv2.CAP_PROP_FOURCC))}")
-    ok = cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+    ok = cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter.fourcc(*"MJPG"))
     print(f"{name} set MJPG returned: {ok}")
     print(f"{name} format after set: {fourcc_str(cap.get(cv2.CAP_PROP_FOURCC))}")
     cap.release()

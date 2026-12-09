@@ -296,6 +296,7 @@ if __name__ == "__main__":
     args = parse_args()
     jobs = ([(r, l) for r in RADII for l in LENSES] if args.sweep else [(args.radius, args.lens)])
     built = None
+    cam = None
     for radius_s, lens_name in jobs:
         radius = None if radius_s == "straight" else float(radius_s)
         if built != radius_s:

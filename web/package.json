@@ -13,7 +13,6 @@
     "@firebase/app": "^0.16.7",
     "@firebase/auth": "^1.13.11",
     "@firebase/firestore": "^4.20.0",
-    "railguard": "file:..",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },

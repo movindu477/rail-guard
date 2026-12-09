@@ -19,3 +19,55 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 include = ["railguard*"]
+
+[tool.pyrefly]
+python-interpreter-path = "venv/Scripts/python.exe"
+check-unannotated-defs = false
+infer-with-first-use = false
+search-path = [
+    ".",
+    "camera/calibration",
+    "demos",
+    "experiments/e3_range",
+    "experiments/e4_illumination",
+    "simulation",
+    "training",
+]
+project-excludes = [
+    "**/node_modules",
+    "**/venv",
+    "third_party/**",
+    "mobile/**",
+]
+replace-imports-with-any = [
+    "PyQt5",
+    "PyQt5.*",
+    "yaml",
+]
+ignore-missing-imports = [
+    "bpy",
+    "bpy.*",
+    "bpy_extras",
+    "bpy_extras.*",
+    "mathutils",
+    "mathutils.*",
+]
+
+[tool.pyright]
+venvPath = "."
+venv = "venv"
+extraPaths = [
+    "camera/calibration",
+    "demos",
+    "experiments/e3_range",
+    "experiments/e4_illumination",
+    "simulation",
+    "training",
+]
+exclude = [
+    "**/node_modules",
+    "**/venv",
+    "third_party",
+    "mobile",
+]
+reportMissingImports = "warning"

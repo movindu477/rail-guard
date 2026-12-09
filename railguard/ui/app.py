@@ -9,6 +9,7 @@ from datetime import datetime
 import json
 import math
 import os
+from typing import Any
 import cv2
 import numpy as np
 from PyQt5.QtCore import Qt, QTimer
@@ -65,25 +66,37 @@ class SettingsDialog(QDialog):
         self.cam_combo = QComboBox()
         self.cam_combo.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         cam_row.addWidget(self.cam_combo)
-        cam_row.addWidget(QPushButton("Probe 0–3", clicked=self._populate_cameras))
+        probe_btn = QPushButton("Probe 0–3")
+        probe_btn.clicked.connect(self._populate_cameras)
+        cam_row.addWidget(probe_btn)
         form.addRow("Camera", cam_row)
         calib_box = QVBoxLayout()
         calib_row = QHBoxLayout()
-        self.calib_edit = QLineEdit(self.settings.calib_file or "", readOnly=True)
+        self.calib_edit = QLineEdit(self.settings.calib_file or "")
+        self.calib_edit.setReadOnly(True)
         self.calib_edit.setPlaceholderText("none — distances will be estimates")
         calib_row.addWidget(self.calib_edit)
-        calib_row.addWidget(QPushButton("Browse…", clicked=self._pick_calib))
-        calib_row.addWidget(QPushButton("Clear", clicked=self._clear_calib))
+        browse_btn = QPushButton("Browse…")
+        browse_btn.clicked.connect(self._pick_calib)
+        calib_row.addWidget(browse_btn)
+        clear_btn = QPushButton("Clear")
+        clear_btn.clicked.connect(self._clear_calib)
+        calib_row.addWidget(clear_btn)
         self.calib_info = QLabel()
         calib_box.addLayout(calib_row)
         calib_box.addWidget(self.calib_info)
         form.addRow("Calibration file", calib_box)
         self.unit_edit = QLineEdit(self.settings.unit_id)
         form.addRow("Unit ID", self.unit_edit)
-        self.publish_chk = QCheckBox("Publish BRAKE NOW hazards to Firestore", checked=self.settings.publish)
+        self.publish_chk = QCheckBox("Publish BRAKE NOW hazards to Firestore")
+        self.publish_chk.setChecked(self.settings.publish)
         form.addRow("Publish hazards", self.publish_chk)
         speed_row = QHBoxLayout()
-        self.speed_spin = QSpinBox(minimum=10, maximum=160, singleStep=5, suffix=" km/h", value=int(self.settings.speed_kmh))
+        self.speed_spin = QSpinBox()
+        self.speed_spin.setRange(10, 160)
+        self.speed_spin.setSingleStep(5)
+        self.speed_spin.setSuffix(" km/h")
+        self.speed_spin.setValue(int(self.settings.speed_kmh))
         self.speed_spin.valueChanged.connect(self._update_braking_label)
         self.brake_label = QLabel()
         self.brake_label.setStyleSheet("color: #bbbbbb; padding-left: 10px;")
@@ -94,8 +107,12 @@ class SettingsDialog(QDialog):
         layout.addLayout(form)
         btn_row = QHBoxLayout()
         btn_row.addStretch()
-        btn_row.addWidget(QPushButton("Cancel", clicked=self.reject))
-        start_btn = QPushButton("Start", default=True, clicked=self._accept_settings)
+        cancel_btn = QPushButton("Cancel")
+        cancel_btn.clicked.connect(self.reject)
+        btn_row.addWidget(cancel_btn)
+        start_btn = QPushButton("Start")
+        start_btn.setDefault(True)
+        start_btn.clicked.connect(self._accept_settings)
         start_btn.setStyleSheet("QPushButton { background-color: #1f6f3f; color: #ffffff; border: 1px solid #2ea05a; padding: 8px 26px; } QPushButton:hover { background-color: #26874d; }")
         btn_row.addWidget(start_btn)
         layout.addLayout(btn_row)
@@ -160,7 +177,8 @@ class SettingsDialog(QDialog):
 class VideoPanel(QLabel):
     """Left video display. Preserves aspect ratio and shows loading stages cleanly."""
     def __init__(self, parent=None):
-        super().__init__(parent, alignment=Qt.AlignCenter)
+        super().__init__(parent)
+        self.setAlignment(Qt.AlignCenter)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.setMinimumSize(640, 360)
         self.setStyleSheet("background-color: #080808; color: #cccccc; font-size: 20px; font-weight: 600; border: 1px solid #262626;")
@@ -186,30 +204,44 @@ class MainWindow(QMainWindow):
     def __init__(self, initial_settings: RunSettings):
         super().__init__()
         self.settings = initial_settings
-        self.worker = self._run_started_at = self._current_fx = None
+        self.worker: PipelineWorker | None = None
+        self._run_started_at: datetime | None = None
+        self._current_fx: float | None = None
         self._last_fps = 0.0
         self._actual_res = (initial_settings.width, initial_settings.height)
-        self._rec_dir = self._rec_writer = self._rec_csv_file = self._rec_csv_writer = self._rec_started_at = None
+        self._rec_dir: str | None = None
+        self._rec_writer: Any = None
+        self._rec_csv_file: Any = None
+        self._rec_csv_writer: Any = None
+        self._rec_started_at: datetime | None = None
         self.setWindowTitle("RailGuard")
         self.resize(1360, 820)
         self.setStyleSheet(STYLE)
         self._build_menu()
         self._build_ui()
-        self._clock = QTimer(self, interval=1000, timeout=self._tick_timers)
+        self._clock = QTimer(self)
+        self._clock.setInterval(1000)
+        self._clock.timeout.connect(self._tick_timers)
     def _build_menu(self):
         file_menu = self.menuBar().addMenu("&File")
-        self.act_start = QAction("&Start Run…", self, triggered=self.prompt_and_start)
-        self.act_stop = QAction("S&top Run", self, enabled=False, triggered=self.stop_run)
+        self.act_start = QAction("&Start Run…", self)
+        self.act_start.triggered.connect(self.prompt_and_start)
+        self.act_stop = QAction("S&top Run", self)
+        self.act_stop.setEnabled(False)
+        self.act_stop.triggered.connect(self.stop_run)
         file_menu.addActions([self.act_start, self.act_stop])
         file_menu.addSeparator()
-        file_menu.addAction(QAction("&Quit", self, triggered=self.close))
+        act_quit = QAction("&Quit", self)
+        act_quit.triggered.connect(self.close)
+        file_menu.addAction(act_quit)
     def _build_ui(self):
         root = QWidget(self)
         self.setCentralWidget(root)
         outer = QVBoxLayout(root)
         outer.setContentsMargins(10, 10, 10, 10)
         outer.setSpacing(10)
-        self.alert_banner = QLabel("STANDBY", alignment=Qt.AlignVCenter | Qt.AlignLeft)
+        self.alert_banner = QLabel("STANDBY")
+        self.alert_banner.setAlignment(Qt.AlignVCenter | Qt.AlignLeft)
         self.alert_banner.setFixedHeight(52)
         self._set_banner_idle()
         outer.addWidget(self.alert_banner)
@@ -245,7 +277,8 @@ class MainWindow(QMainWindow):
         log_header = QLabel("Event log")
         log_header.setStyleSheet("color: #8a8a8a; font-weight: 600; border: none;")
         right_layout.addWidget(log_header)
-        self.log_view = QPlainTextEdit(readOnly=True)
+        self.log_view = QPlainTextEdit()
+        self.log_view.setReadOnly(True)
         self.log_view.setFont(QFont("Consolas", 10))
         self.log_view.setStyleSheet("QPlainTextEdit { background-color: #0e0e0e; color: #d4d4d4; border: 1px solid #262626; padding: 6px; }")
         right_layout.addWidget(self.log_view, stretch=1)
@@ -253,9 +286,14 @@ class MainWindow(QMainWindow):
         outer.addLayout(mid, stretch=1)
         ctrl = QHBoxLayout()
         ctrl.setSpacing(10)
-        self.btn_start = QPushButton("Start", clicked=self.prompt_and_start)
-        self.btn_stop = QPushButton("Stop", enabled=False, clicked=self.stop_run)
-        self.btn_record = QPushButton("Record", enabled=False, clicked=self.toggle_recording)
+        self.btn_start = QPushButton("Start")
+        self.btn_start.clicked.connect(self.prompt_and_start)
+        self.btn_stop = QPushButton("Stop")
+        self.btn_stop.setEnabled(False)
+        self.btn_stop.clicked.connect(self.stop_run)
+        self.btn_record = QPushButton("Record")
+        self.btn_record.setEnabled(False)
+        self.btn_record.clicked.connect(self.toggle_recording)
         self.lbl_rec_time = QLabel("")
         self.lbl_rec_time.setStyleSheet("color: #ef4444; font-weight: 700; padding-left: 8px;")
         self.lbl_locked_summary = QLabel("")
@@ -266,7 +304,8 @@ class MainWindow(QMainWindow):
         ctrl.addWidget(self.lbl_locked_summary)
         outer.addLayout(ctrl)
     def _status_val(self, text: str) -> QLabel:
-        lbl = QLabel(text, wordWrap=True)
+        lbl = QLabel(text)
+        lbl.setWordWrap(True)
         lbl.setStyleSheet("color: #e6e6e6; font-weight: 600; border: none;")
         return lbl
     def _set_banner(self, text: str, bg: str, fg: str, border: str, size: int = 15, weight: int = 600):
@@ -417,7 +456,7 @@ class MainWindow(QMainWindow):
         os.makedirs(self._rec_dir, exist_ok=True)
         w, h = self._actual_res
         fps = round(self._last_fps, 1) if self._last_fps >= 1.0 else 10.0
-        self._rec_writer = cv2.VideoWriter(os.path.join(self._rec_dir, "video.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
+        self._rec_writer = cv2.VideoWriter(os.path.join(self._rec_dir, "video.mp4"), cv2.VideoWriter.fourcc(*"mp4v"), fps, (w, h))
         self._rec_csv_file = open(os.path.join(self._rec_dir, "events.csv"), "w", newline="", encoding="utf-8")
         self._rec_csv_writer = csv.writer(self._rec_csv_file)
         self._rec_csv_writer.writerow(["timestamp", "event"])

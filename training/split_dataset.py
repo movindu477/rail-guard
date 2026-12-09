@@ -61,7 +61,10 @@ NAMES = """names:
   6: elephant
 """
 
-frame_no = lambda name: int(re.search(r"frame_(\d+)", name).group(1))
+def frame_no(name: str) -> int:
+    m = re.search(r"frame_(\d+)", name)
+    assert m is not None
+    return int(m.group(1))
 
 
 def classes_in(label_file):

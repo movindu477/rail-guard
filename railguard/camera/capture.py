@@ -33,7 +33,7 @@ live.
 
 import cv2
 
-MJPG = cv2.VideoWriter_fourcc(*"MJPG")
+MJPG = cv2.VideoWriter.fourcc(*"MJPG")
 
 
 def fourcc_str(value):

@@ -21,14 +21,17 @@ print(f"Labeling {len(imgs)} images...")
 
 for i, fname in enumerate(imgs, 1):
     path = os.path.join(IMAGES_DIR, fname)
-    r = model.predict(path, conf=0.25, imgsz=1280, device=0, verbose=False)[0]
+    preds: list = list(model.predict(path, conf=0.25, imgsz=1280, device=0, verbose=False))
+    r = preds[0]
+    boxes = getattr(r, "boxes", None)
     lines = []
-    for box in r.boxes:
-        cid = int(box.cls[0])
-        if cid not in COCO_KEEP:
-            continue
-        x, y, bw, bh = box.xywhn[0].tolist()  # normalized cx,cy,w,h
-        lines.append(f"{COCO_KEEP[cid]} {x:.6f} {y:.6f} {bw:.6f} {bh:.6f}")
+    if boxes is not None:
+        for box in boxes:
+            cid = int(box.cls[0])
+            if cid not in COCO_KEEP:
+                continue
+            x, y, bw, bh = box.xywhn[0].tolist()  # normalized cx,cy,w,h
+            lines.append(f"{COCO_KEEP[cid]} {x:.6f} {y:.6f} {bw:.6f} {bh:.6f}")
     label_path = os.path.join(LABELS_DIR, os.path.splitext(fname)[0] + ".txt")
     with open(label_path, "w") as f:
         f.write("\n".join(lines))

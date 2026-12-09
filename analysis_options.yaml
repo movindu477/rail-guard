@@ -1,0 +1,9 @@
+# Workspace-root Dart analyzer exclusions so Dart-Code does not analyze
+# template Dart files bundled inside root npm dependencies (e.g. firebase-tools).
+# The Flutter app itself uses mobile/analysis_options.yaml.
+analyzer:
+  exclude:
+    - node_modules/**
+    - web/**
+    - venv/**
+    - third_party/**

@@ -4,6 +4,8 @@ Returns data only. Drawing, display and file writing belong to the callers
 (demos/, experiments/), so the same pipeline runs with or without a screen.
 """
 
+from typing import Any
+
 import cv2
 from PIL import Image
 
@@ -28,7 +30,7 @@ class RailGuardPipeline:
         self.tepnet = load_tepnet(config.tepnet_model, config.tepnet_device or config.device)
         self._frame_idx = 0
         self._last_egopath = None
-        self._track = None   # (polygon, corridor mask, width_by_row, convergence, raw_valid, valid)
+        self._track: Any = None   # (polygon, corridor mask, width_by_row, convergence, raw_valid, valid)
         self._persistence = PersistenceTracker(max_age=config.track_max_age)
         self._track_gate = TrackHysteresis(confirm_frames=config.track_hysteresis_frames)
         self._alert_hold = AlertHold(min_hold_s=config.alert_hold_s)
