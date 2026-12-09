@@ -8,9 +8,14 @@
     "dev:backend": "venv\\Scripts\\python demos/web_server.py",
     "dev:web": "npm --prefix web run dev",
     "setup": "npm install && npm --prefix web install",
-    "build": "npm --prefix web run build"
+    "build": "npm --prefix web run build",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-railguard \"vitest run tests/rules\""
   },
   "devDependencies": {
-    "concurrently": "^9.1.2"
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "concurrently": "^9.1.2",
+    "firebase": "^13.4.0",
+    "firebase-tools": "^15.38.1",
+    "vitest": "^5.1.2"
   }
 }

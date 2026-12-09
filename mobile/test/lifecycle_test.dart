@@ -68,11 +68,13 @@ void main() {
       expect(res.hazard.clearedByUid, equals('uid-driver-1'));
       expect(res.hazard.clearedAt, equals(t1));
 
-      // Verify Firestore update payload (sets status: 'cleared', never deletes)
+      // Verify Firestore update payload (sets status: 'cleared', merges uid via arrayUnion, never deletes)
       expect(res.firestoreUpdate['status'], equals('cleared'));
       expect(res.firestoreUpdate['cleared_by'], equals('unit-01'));
       expect(res.firestoreUpdate['cleared_by_uid'], equals('uid-driver-1'));
       expect(res.firestoreUpdate['cleared_at'], equals(t1));
+      expect(res.firestoreUpdate['cleared_by_uids'], equals(const ArrayUnionVote(['uid-driver-1'])));
+      expect(res.firestoreUpdate.containsKey('cleared_votes_count'), isFalse);
     });
 
     test('one clear does not remove an auto (camera-reported) hazard', () {
@@ -93,6 +95,8 @@ void main() {
       expect(res.hazard.clearedVotesCount, equals(1));
       expect(res.hazard.clearedByUids, equals(['uid-driver-1']));
       expect(res.firestoreUpdate.containsKey('status'), isFalse);
+      expect(res.firestoreUpdate['cleared_by_uids'], equals(const ArrayUnionVote(['uid-driver-1'])));
+      expect(res.firestoreUpdate.containsKey('cleared_votes_count'), isFalse);
     });
 
     test('two independent clears remove an auto (camera-reported) hazard', () {
@@ -239,6 +243,42 @@ void main() {
       expect(notSeenCountLabel(0), equals('not seen by 0 drivers'));
       expect(notSeenCountLabel(1), equals('not seen by 1 driver'));
       expect(notSeenCountLabel(2), equals('not seen by 2 drivers'));
+    });
+
+    test('arrayUnion callback wraps every vote write so stale offline copies merge instead of overwriting', () {
+      final stale = _hazard(reportedBy: 'auto', clearedByUids: const []);
+      String wrap(List<String> uids) => 'FieldValue.arrayUnion(${uids.join(",")})';
+
+      final clearVote = applyHazardAnswer(
+        hazard: stale,
+        answer: HazardPassAnswer.cleared,
+        driverUid: 'uid-b',
+        unitId: 'unit-02',
+        now: _t0,
+        arrayUnion: wrap,
+      );
+      expect(clearVote.firestoreUpdate, equals({'cleared_by_uids': 'FieldValue.arrayUnion(uid-b)'}));
+
+      final confirmVote = applyHazardAnswer(
+        hazard: stale,
+        answer: HazardPassAnswer.stillThere,
+        driverUid: 'uid-b',
+        unitId: 'unit-02',
+        now: _t0,
+        arrayUnion: wrap,
+      );
+      expect(confirmVote.firestoreUpdate['confirmed_by_uids'], equals('FieldValue.arrayUnion(uid-b)'));
+      expect(confirmVote.firestoreUpdate.containsKey('confirmed_count'), isFalse);
+
+      final notSeenVote = applyHazardAnswer(
+        hazard: stale,
+        answer: HazardPassAnswer.didNotSee,
+        driverUid: 'uid-b',
+        unitId: 'unit-02',
+        now: _t0,
+        arrayUnion: wrap,
+      );
+      expect(notSeenVote.firestoreUpdate, equals({'not_seen_by_uids': 'FieldValue.arrayUnion(uid-b)'}));
     });
   });
 

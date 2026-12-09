@@ -1005,6 +1005,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       unitId: unitId,
       now: now,
       firestoreTimestamp: Timestamp.fromDate(now),
+      arrayUnion: FieldValue.arrayUnion,
     );
     await _write(
       FirebaseFirestore.instance.collection('hazards').doc(latest.id).update(result.firestoreUpdate),

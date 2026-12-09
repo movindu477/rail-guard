@@ -61,6 +61,25 @@ bool canRetract(Hazard h, {required String? uid, required DateTime now}) =>
     h.time != null &&
     now.difference(h.time!) < retractWindow;
 
+/// Sentinel representing `FieldValue.arrayUnion(uids)` in pure-Dart unit tests
+/// when no Firebase callback is supplied to [applyHazardAnswer].
+class ArrayUnionVote {
+  final List<String> uids;
+  const ArrayUnionVote(this.uids);
+
+  @override
+  bool operator ==(Object other) =>
+      other is ArrayUnionVote &&
+      other.uids.length == uids.length &&
+      List.generate(uids.length, (i) => other.uids[i] == uids[i]).every((b) => b);
+
+  @override
+  int get hashCode => Object.hashAll(uids);
+
+  @override
+  String toString() => 'ArrayUnionVote($uids)';
+}
+
 /// Outcome of applying a driver's lifecycle answer to a hazard.
 class HazardLifecycleResult {
   /// Updated hazard snapshot.
@@ -98,7 +117,10 @@ class HazardLifecycleResult {
 ///
 /// [firestoreTimestamp] optionally overrides the timestamp value placed in
 /// [HazardLifecycleResult.firestoreUpdate] (e.g. Firestore `Timestamp.now()`
-/// or `FieldValue.serverTimestamp()`), keeping this library free of Firebase.
+/// or `FieldValue.serverTimestamp()`), and [arrayUnion] supplies Firestore's
+/// `FieldValue.arrayUnion` so vote lists merge server-side (an offline vote
+/// from a stale copy adds the caller's uid without erasing earlier voters),
+/// while keeping this library free of Firebase.
 HazardLifecycleResult applyHazardAnswer({
   required Hazard hazard,
   required HazardPassAnswer answer,
@@ -106,9 +128,11 @@ HazardLifecycleResult applyHazardAnswer({
   required String unitId,
   required DateTime now,
   Object? firestoreTimestamp,
+  Object Function(List<String> uids)? arrayUnion,
 }) {
   final actorUid = driverUid.trim().isNotEmpty ? driverUid.trim() : unitId.trim();
   final tsValue = firestoreTimestamp ?? now;
+  final unionMe = (arrayUnion ?? ArrayUnionVote.new)([actorUid]);
 
   switch (answer) {
     case HazardPassAnswer.cleared:
@@ -135,8 +159,7 @@ HazardLifecycleResult applyHazardAnswer({
             'cleared_by': unitId,
             'cleared_by_uid': actorUid,
             'cleared_at': tsValue,
-            'cleared_by_uids': nextClearedUids,
-            'cleared_votes_count': nextClearedUids.length,
+            'cleared_by_uids': unionMe,
           },
           becameCleared: true,
           feedbackMessage: 'Hazard cleared for all trains',
@@ -147,8 +170,7 @@ HazardLifecycleResult applyHazardAnswer({
         return HazardLifecycleResult(
           hazard: updated,
           firestoreUpdate: {
-            'cleared_by_uids': nextClearedUids,
-            'cleared_votes_count': nextClearedUids.length,
+            'cleared_by_uids': unionMe,
           },
           becameCleared: false,
           feedbackMessage: alreadyVoted
@@ -170,8 +192,7 @@ HazardLifecycleResult applyHazardAnswer({
       return HazardLifecycleResult(
         hazard: updated,
         firestoreUpdate: {
-          'confirmed_by_uids': nextConfirmedUids,
-          'confirmed_count': nextConfirmedUids.length,
+          'confirmed_by_uids': unionMe,
           'timestamp': tsValue,
           'last_confirmed_at': tsValue,
         },
@@ -189,8 +210,7 @@ HazardLifecycleResult applyHazardAnswer({
       return HazardLifecycleResult(
         hazard: updated,
         firestoreUpdate: {
-          'not_seen_by_uids': nextNotSeenUids,
-          'not_seen_count': nextNotSeenUids.length,
+          'not_seen_by_uids': unionMe,
         },
         becameCleared: false,
         feedbackMessage: 'Pass recorded — warning stays active',

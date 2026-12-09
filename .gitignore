@@ -45,3 +45,10 @@ simulation/renders/*.png
 *firebase-adminsdk*.json
 firebase-key*.json
 serviceAccount*.json
+
+# npm dependencies (root package.json: concurrently, firebase emulator + rules tests)
+node_modules/
+# Firestore emulator logs (npm run test:rules) and local device test captures
+firestore-debug.log
+firebase-debug.log
+shots/
