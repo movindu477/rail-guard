@@ -10,6 +10,7 @@ import '../account.dart';
 import '../driver.dart';
 import '../l10n/app_localizations.dart';
 import '../locale_store.dart';
+import 'palette.dart';
 import 'theme.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -27,6 +28,8 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
+  Palette get _p => Palette.of(context);
+
   static const _rememberedEmailKey = 'remembered_login_email';
   static const _rememberMeKey = 'remember_me_preference';
 
@@ -113,53 +116,53 @@ class _LoginScreenState extends State<LoginScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: RG.surface,
+        backgroundColor: _p.surface,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: const Text('Reset password', style: TS.title),
+        title: Text('Reset password', style: _p.title),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
+            Text(
               'Enter your email address to receive a password reset link.',
-              style: TS.body,
+              style: _p.body,
             ),
             const SizedBox(height: 14),
             TextField(
               controller: resetEmail,
               keyboardType: TextInputType.emailAddress,
               autofocus: true,
-              style: TS.bodyStrong,
+              style: _p.bodyStrong,
               decoration: InputDecoration(
-                prefixIcon: const Icon(
+                prefixIcon: Icon(
                   Icons.mail_outline_rounded,
-                  color: Color(0xFF64748B),
+                  color: _p.hint,
                   size: 20,
                 ),
                 hintText: 'name@railway.gov.lk',
-                hintStyle: const TextStyle(
+                hintStyle: TextStyle(
                   fontFamily: defaultFontFamily,
                   fontSize: 13.5,
                   fontWeight: FontWeight.w500,
-                  color: Color(0xFF64748B),
+                  color: _p.hint,
                 ),
                 filled: true,
-                fillColor: const Color(0xFFF8FAFC),
+                fillColor: _p.field,
                 contentPadding: const EdgeInsets.symmetric(
                   horizontal: 14,
                   vertical: 13,
                 ),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+                  borderSide: BorderSide(color: _p.fieldBorder),
                 ),
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+                  borderSide: BorderSide(color: _p.fieldBorder),
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: RG.brand, width: 1.5),
+                  borderSide: BorderSide(color: _p.brand, width: 1.5),
                 ),
               ),
             ),
@@ -168,18 +171,19 @@ class _LoginScreenState extends State<LoginScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text(
+            child: Text(
               'Cancel',
               style: TextStyle(
                 fontFamily: defaultFontFamily,
                 fontWeight: FontWeight.w500,
-                color: RG.textDim,
+                color: _p.textDim,
               ),
             ),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: RG.brand,
+              backgroundColor: _p.brand,
+              foregroundColor: _p.onDanger,
               elevation: 0,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
@@ -187,7 +191,7 @@ class _LoginScreenState extends State<LoginScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
             ),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Send link', style: TS.button),
+            child: Text('Send link', style: _p.button),
           ),
         ],
       ),
@@ -218,7 +222,7 @@ class _LoginScreenState extends State<LoginScreen> {
     final l10n = AppLocalizations.of(context)!;
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: _p.surface,
       resizeToAvoidBottomInset: true,
       body: LayoutBuilder(
         builder: (context, constraints) {
@@ -246,6 +250,8 @@ class _LoginScreenState extends State<LoginScreen> {
                       children: [
                         Image.asset(
                           'assets/images/train2.jpg',
+                          color: _p.photo,
+                          colorBlendMode: BlendMode.modulate,
                           fit: BoxFit.cover,
                           alignment: const Alignment(0, 0.15),
                         ),
@@ -257,17 +263,17 @@ class _LoginScreenState extends State<LoginScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Text(
+                              Text(
                                 'RailGuard',
                                 style: TextStyle(
                                   fontFamily: defaultFontFamily,
                                   fontSize: 30,
                                   fontWeight: FontWeight.w700,
-                                  color: Colors.white,
+                                  color: _p.onPhoto,
                                   letterSpacing: 0.2,
                                   shadows: [
                                     Shadow(
-                                      color: Color(0xB3000000),
+                                      color: _p.shade.withValues(alpha: 0.7),
                                       blurRadius: 12,
                                       offset: Offset(0, 2),
                                     ),
@@ -282,10 +288,10 @@ class _LoginScreenState extends State<LoginScreen> {
                                   fontFamily: defaultFontFamily,
                                   fontSize: 13.5,
                                   fontWeight: FontWeight.w500,
-                                  color: Colors.white.withValues(alpha: 0.95),
-                                  shadows: const [
+                                  color: _p.onPhoto.withValues(alpha: 0.95),
+                                  shadows: [
                                     Shadow(
-                                      color: Color(0xB3000000),
+                                      color: _p.shade.withValues(alpha: 0.7),
                                       blurRadius: 10,
                                       offset: Offset(0, 1),
                                     ),
@@ -305,14 +311,14 @@ class _LoginScreenState extends State<LoginScreen> {
                     width: double.infinity,
                     constraints: BoxConstraints(minHeight: minCardHeight),
                     margin: EdgeInsets.only(top: imageHeight - overlap),
-                    decoration: const BoxDecoration(
-                      color: Colors.white,
+                    decoration: BoxDecoration(
+                      color: _p.surface,
                       borderRadius: BorderRadius.vertical(
                         top: Radius.circular(50),
                       ),
                       boxShadow: [
                         BoxShadow(
-                          color: Color(0x1F000000),
+                          color: _p.shade.withValues(alpha: 0.12),
                           blurRadius: 24,
                           offset: Offset(0, -6),
                         ),
@@ -332,11 +338,11 @@ class _LoginScreenState extends State<LoginScreen> {
                               children: [
                                 Text(
                                   l10n.signInTitle,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontFamily: defaultFontFamily,
                                     fontSize: 23,
                                     fontWeight: FontWeight.w700,
-                                    color: Color(0xFF0F172A),
+                                    color: _p.text,
                                     letterSpacing: -0.2,
                                     fontFamilyFallback: scriptFontFallbacks,
                                   ),
@@ -344,11 +350,11 @@ class _LoginScreenState extends State<LoginScreen> {
                                 const SizedBox(height: 4),
                                 Text(
                                   l10n.signInSubtitle,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontFamily: defaultFontFamily,
                                     fontSize: 13.5,
                                     fontWeight: FontWeight.w500,
-                                    color: Color(0xFF475569),
+                                    color: _p.textDim,
                                     fontFamilyFallback: scriptFontFallbacks,
                                   ),
                                 ),
@@ -382,7 +388,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                       _obscurePassword
                                           ? Icons.visibility_outlined
                                           : Icons.visibility_off_outlined,
-                                      color: const Color(0xFF64748B),
+                                      color: _p.hint,
                                       size: 20,
                                     ),
                                     onPressed: () => setState(
@@ -415,13 +421,14 @@ class _LoginScreenState extends State<LoginScreen> {
                                               height: 19,
                                               child: Checkbox(
                                                 value: _rememberMe,
-                                                activeColor: RG.brand,
+                                                activeColor: _p.brand,
+                                                checkColor: _p.onDanger,
                                                 shape: RoundedRectangleBorder(
                                                   borderRadius:
                                                       BorderRadius.circular(4),
                                                 ),
-                                                side: const BorderSide(
-                                                  color: Color(0xFF94A3B8),
+                                                side: BorderSide(
+                                                  color: _p.stale,
                                                   width: 1.5,
                                                 ),
                                                 onChanged: (v) => setState(
@@ -431,13 +438,13 @@ class _LoginScreenState extends State<LoginScreen> {
                                               ),
                                             ),
                                             const SizedBox(width: 8),
-                                            const Text(
+                                            Text(
                                               'Remember me',
                                               style: TextStyle(
                                                 fontFamily: defaultFontFamily,
                                                 fontSize: 13,
                                                 fontWeight: FontWeight.w500,
-                                                color: Color(0xFF334155),
+                                                color: _p.textMid,
                                               ),
                                             ),
                                           ],
@@ -455,13 +462,13 @@ class _LoginScreenState extends State<LoginScreen> {
                                             MaterialTapTargetSize.shrinkWrap,
                                       ),
                                       onPressed: _handleForgotPassword,
-                                      child: const Text(
+                                      child: Text(
                                         'Forgot password?',
                                         style: TextStyle(
                                           fontFamily: defaultFontFamily,
                                           fontSize: 13,
                                           fontWeight: FontWeight.w600,
-                                          color: RG.brand,
+                                          color: _p.dangerInk,
                                         ),
                                       ),
                                     ),
@@ -478,26 +485,26 @@ class _LoginScreenState extends State<LoginScreen> {
                                     ),
                                     decoration: BoxDecoration(
                                       color:
-                                          RG.danger.withValues(alpha: 0.08),
+                                          _p.danger.withValues(alpha: 0.08),
                                       borderRadius: BorderRadius.circular(10),
                                       border: Border.all(
                                         color:
-                                            RG.danger.withValues(alpha: 0.30),
+                                            _p.danger.withValues(alpha: 0.30),
                                       ),
                                     ),
                                     child: Row(
                                       children: [
-                                        const Icon(
+                                        Icon(
                                           Icons.error_outline_rounded,
-                                          color: RG.danger,
+                                          color: _p.danger,
                                           size: 18,
                                         ),
                                         const SizedBox(width: 8),
                                         Expanded(
                                           child: Text(
                                             _inlineError!,
-                                            style: TS.small.copyWith(
-                                              color: RG.danger,
+                                            style: _p.small.copyWith(
+                                              color: _p.dangerInk,
                                               fontWeight: FontWeight.w600,
                                             ),
                                           ),
@@ -516,25 +523,25 @@ class _LoginScreenState extends State<LoginScreen> {
                                       vertical: 10,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: RG.blue.withValues(alpha: 0.08),
+                                      color: _p.blue.withValues(alpha: 0.08),
                                       borderRadius: BorderRadius.circular(10),
                                       border: Border.all(
-                                        color: RG.blue.withValues(alpha: 0.30),
+                                        color: _p.blue.withValues(alpha: 0.30),
                                       ),
                                     ),
                                     child: Row(
                                       children: [
-                                        const Icon(
+                                        Icon(
                                           Icons.check_circle_outline_rounded,
-                                          color: RG.blue,
+                                          color: _p.blue,
                                           size: 18,
                                         ),
                                         const SizedBox(width: 8),
                                         Expanded(
                                           child: Text(
                                             _inlineInfo!,
-                                            style: TS.small.copyWith(
-                                              color: RG.blue,
+                                            style: _p.small.copyWith(
+                                              color: _p.blue,
                                               fontWeight: FontWeight.w600,
                                             ),
                                           ),
@@ -552,9 +559,10 @@ class _LoginScreenState extends State<LoginScreen> {
                                   child: FilledButton(
                                     onPressed: _loading ? null : _submit,
                                     style: FilledButton.styleFrom(
-                                      backgroundColor: RG.brand,
+                                      backgroundColor: _p.brand,
+                                      foregroundColor: _p.onDanger,
                                       disabledBackgroundColor:
-                                          RG.brand.withValues(alpha: 0.5),
+                                          _p.brand.withValues(alpha: 0.5),
                                       elevation: 0,
                                       shape: RoundedRectangleBorder(
                                         borderRadius:
@@ -562,21 +570,21 @@ class _LoginScreenState extends State<LoginScreen> {
                                       ),
                                     ),
                                     child: _loading
-                                        ? const SizedBox(
+                                        ? SizedBox(
                                             width: 20,
                                             height: 20,
                                             child: CircularProgressIndicator(
                                               strokeWidth: 2.2,
-                                              color: Colors.white,
+                                              color: _p.onDanger,
                                             ),
                                           )
                                         : Text(
                                             l10n.btnSignIn,
-                                            style: const TextStyle(
+                                            style: TextStyle(
                                               fontFamily: defaultFontFamily,
                                               fontSize: 15.5,
                                               fontWeight: FontWeight.w600,
-                                              color: Colors.white,
+                                              color: _p.onDanger,
                                               letterSpacing: 0.3,
                                               fontFamilyFallback:
                                                   scriptFontFallbacks,
@@ -591,24 +599,24 @@ class _LoginScreenState extends State<LoginScreen> {
                                 Row(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
-                                    const Text(
+                                    Text(
                                       "Don't have an account? ",
                                       style: TextStyle(
                                         fontFamily: defaultFontFamily,
                                         fontSize: 13,
                                         fontWeight: FontWeight.w500,
-                                        color: Color(0xFF475569),
+                                        color: _p.textDim,
                                       ),
                                     ),
                                     GestureDetector(
                                       onTap: widget.onGoToRegister,
-                                      child: const Text(
+                                      child: Text(
                                         'Create account',
                                         style: TextStyle(
                                           fontFamily: defaultFontFamily,
                                           fontSize: 13,
                                           fontWeight: FontWeight.w700,
-                                          color: RG.brand,
+                                          color: _p.dangerInk,
                                         ),
                                       ),
                                     ),
@@ -632,11 +640,11 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Widget _fieldLabel(String label) => Text(
     label,
-    style: const TextStyle(
+    style: TextStyle(
       fontFamily: defaultFontFamily,
       fontSize: 13,
       fontWeight: FontWeight.w600,
-      color: Color(0xFF1E293B),
+      color: _p.textMid,
       fontFamilyFallback: scriptFontFallbacks,
     ),
   );
@@ -654,11 +662,11 @@ class _LoginScreenState extends State<LoginScreen> {
     validator: validator,
     keyboardType: keyboard,
     obscureText: obscure,
-    style: const TextStyle(
+    style: TextStyle(
       fontFamily: defaultFontFamily,
       fontSize: 14.5,
       fontWeight: FontWeight.w500,
-      color: Color(0xFF0F172A),
+      color: _p.text,
       fontFamilyFallback: scriptFontFallbacks,
     ),
     onChanged: (_) {
@@ -666,36 +674,36 @@ class _LoginScreenState extends State<LoginScreen> {
     },
     decoration: InputDecoration(
       filled: true,
-      fillColor: const Color(0xFFF8FAFC),
+      fillColor: _p.field,
       hintText: hintText,
-      hintStyle: const TextStyle(
+      hintStyle: TextStyle(
         fontFamily: defaultFontFamily,
         fontSize: 13.5,
         fontWeight: FontWeight.w500,
-        color: Color(0xFF64748B),
+        color: _p.hint,
       ),
-      prefixIcon: Icon(icon, color: const Color(0xFF475569), size: 20),
+      prefixIcon: Icon(icon, color: _p.textDim, size: 20),
       suffixIcon: suffix,
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(13),
-        borderSide: const BorderSide(color: Color(0xFFCBD5E1), width: 1.2),
+        borderSide: BorderSide(color: _p.fieldBorder, width: 1.2),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(13),
-        borderSide: const BorderSide(color: Color(0xFFCBD5E1), width: 1.2),
+        borderSide: BorderSide(color: _p.fieldBorder, width: 1.2),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(13),
-        borderSide: const BorderSide(color: RG.brand, width: 1.6),
+        borderSide: BorderSide(color: _p.brand, width: 1.6),
       ),
       errorBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(13),
-        borderSide: const BorderSide(color: RG.danger, width: 1.2),
+        borderSide: BorderSide(color: _p.danger, width: 1.2),
       ),
       focusedErrorBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(13),
-        borderSide: const BorderSide(color: RG.danger, width: 1.6),
+        borderSide: BorderSide(color: _p.danger, width: 1.6),
       ),
     ),
   );

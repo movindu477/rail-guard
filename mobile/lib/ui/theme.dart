@@ -1,7 +1,9 @@
-// Colours, text styles and hazard types for the driver app.
+// Text styles, theme and hazard types for the driver app. The colours are in
+// palette.dart, and only there (test/no_raw_colours_test.dart).
 //
-// Light map with white floating cards (after the design reference); red from
-// the RailGuard logo for the main action and STOP; blue for location.
+// Map with floating cards (after the design reference), light by day and dark
+// at night; red from the RailGuard logo for the main action and STOP; blue for
+// location.
 // Built for a moving cab: clear contrast, few elements, large tap targets.
 
 import 'package:flutter/material.dart';
@@ -9,59 +11,39 @@ import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import '../locale_store.dart';
 import '../warning.dart';
-
-class RG {
-  static const bg = Color(0xFFF3F4F6);
-  static const surface = Colors.white;
-  static const surfaceHigh = Color(0xFFF1F3F6); // icon circles, chips
-  static const border = Color(0xFFE4E7EC);
-  static const pill = Color(0xFF1E2023); // dark "live" status pill
-  static const text = Color(0xFF0F172A);
-  static const textDim = Color(0xFF475569);
-  static const brand = Color(0xFFE82529); // logo red: Report, STOP
-  static const blue = Color(0xFF2F6BFF); // location, railway line, links
-  static const live = Color(0xFF22C55E); // GPS live dot
-  static const danger = brand; // STOP tier
-  static const warn = Color(0xFFF59E0B); // CAUTION tier; also "cannot check"
-  static const info = Color(0xFF64748B); // INFO tier
-  static const shadow = Color(0x22000000);
-}
+import 'palette.dart';
 
 /// One text scale for the whole app using Poppins with clear, legible weights.
-class TS {
+/// Sizes only: the colours come from the palette, below.
+class _Scale {
   static const title = TextStyle(
     fontFamily: defaultFontFamily,
     fontSize: 16,
     fontWeight: FontWeight.w600,
-    color: RG.text,
     fontFamilyFallback: scriptFontFallbacks,
   );
   static const body = TextStyle(
     fontFamily: defaultFontFamily,
     fontSize: 14,
     fontWeight: FontWeight.w500,
-    color: RG.text,
     fontFamilyFallback: scriptFontFallbacks,
   );
   static const bodyStrong = TextStyle(
     fontFamily: defaultFontFamily,
     fontSize: 15,
     fontWeight: FontWeight.w600,
-    color: RG.text,
     fontFamilyFallback: scriptFontFallbacks,
   );
   static const small = TextStyle(
     fontFamily: defaultFontFamily,
     fontSize: 12,
     fontWeight: FontWeight.w500,
-    color: RG.textDim,
     fontFamilyFallback: scriptFontFallbacks,
   );
   static const label = TextStyle(
     fontFamily: defaultFontFamily,
     fontSize: 11,
     fontWeight: FontWeight.w500,
-    color: RG.text,
     fontFamilyFallback: scriptFontFallbacks,
   );
   static const button = TextStyle(
@@ -72,24 +54,94 @@ class TS {
   );
 }
 
-/// Soft drop shadow for the floating cards and buttons.
-const cardShadow = [BoxShadow(color: RG.shadow, blurRadius: 14, offset: Offset(0, 4))];
+/// The text scale in the colours of a palette: Palette.of(context).title.
+extension PaletteText on Palette {
+  TextStyle get title => _Scale.title.copyWith(color: text);
+  TextStyle get body => _Scale.body.copyWith(color: text);
+  TextStyle get bodyStrong => _Scale.bodyStrong.copyWith(color: text);
+  TextStyle get small => _Scale.small.copyWith(color: textDim);
+  TextStyle get label => _Scale.label.copyWith(color: text);
 
-ThemeData railGuardTheme({Locale? locale}) {
+  /// No colour: a button's words take the button's own foreground.
+  TextStyle get button => _Scale.button;
+
+  /// Soft drop shadow for the floating cards and buttons.
+  List<BoxShadow> get cardShadow => [
+    BoxShadow(color: shadow, blurRadius: 14, offset: const Offset(0, 4)),
+  ];
+
+  /// Outline of a floating card at night, when a shadow cannot part it from
+  /// the dark map. Drawn outside, so it takes no room from the contents.
+  BoxBorder? get cardEdge => dark
+      ? Border.all(color: border, strokeAlign: BorderSide.strokeAlignOutside)
+      : null;
+
+  Color typeColour(String id) => switch (id) {
+    'animal' => animal,
+    'person' => person,
+    'vehicle' => vehicle,
+    'obstruction' => obstruction,
+    _ => info,
+  };
+
+  Color severityColour(String id) => id == 'near' ? warn : danger;
+  Color onSeverity(String id) => id == 'near' ? onWarn : onDanger;
+  Color severityInk(String id) => id == 'near' ? warn : dangerInk;
+
+  /// The "Mark as cleared" pill: near black by day, which would vanish on a
+  /// night card.
+  Color get quietButton => dark ? surfaceHigh : pill;
+
+  /// "Confirmed by ..." words in the sheet.
+  Color get confirmedInk => dark ? okInk : live;
+
+  /// (fill, on it, words) for another train.
+  (Color, Color, Color) train({required bool approaching, required bool live}) => approaching
+      ? (conflict, onStatus, conflictInk)
+      : live
+      ? (blue, onBlue, blue)
+      : (info, onInfo, infoInk);
+
+  Color level(AlertLevel l) => switch (l) {
+    AlertLevel.stop => danger,
+    AlertLevel.caution => warn,
+    AlertLevel.info => info,
+    AlertLevel.none => stale,
+  };
+
+  /// What is drawn on a [level] fill.
+  Color onLevel(AlertLevel l) => switch (l) {
+    AlertLevel.stop => onDanger,
+    AlertLevel.caution => onWarn,
+    AlertLevel.info => onInfo,
+    AlertLevel.none => surface,
+  };
+
+  /// Words in the colour of a level, on a card.
+  Color levelInk(AlertLevel l) => switch (l) {
+    AlertLevel.stop => dangerInk,
+    AlertLevel.caution => warn,
+    AlertLevel.info => infoInk,
+    AlertLevel.none => textDim,
+  };
+}
+
+ThemeData railGuardTheme({Locale? locale, Palette p = Palette.day}) {
   final primaryFont = fontFamilyForLocale(locale) ?? defaultFontFamily;
-  const baseMedium = TextStyle(
+  final baseMedium = TextStyle(
     fontFamily: defaultFontFamily,
     fontWeight: FontWeight.w500,
-    color: RG.text,
+    color: p.text,
     fontFamilyFallback: scriptFontFallbacks,
   );
   return ThemeData(
     useMaterial3: true,
-    brightness: Brightness.light,
+    brightness: p.dark ? Brightness.dark : Brightness.light,
+    extensions: [p],
     fontFamily: primaryFont,
     fontFamilyFallback: scriptFontFallbacks,
-    scaffoldBackgroundColor: RG.bg,
-    textTheme: const TextTheme(
+    scaffoldBackgroundColor: p.bg,
+    textTheme: TextTheme(
       displayLarge: baseMedium,
       displayMedium: baseMedium,
       displaySmall: baseMedium,
@@ -106,19 +158,34 @@ ThemeData railGuardTheme({Locale? locale}) {
       labelMedium: baseMedium,
       labelSmall: baseMedium,
     ),
-    colorScheme: const ColorScheme.light(
-      primary: RG.blue,
-      onPrimary: Colors.white,
-      surface: RG.surface,
-      error: RG.danger,
-    ),
-    snackBarTheme: const SnackBarThemeData(
+    colorScheme: p.dark
+        ? ColorScheme.dark(
+            primary: p.blue,
+            onPrimary: p.onBlue,
+            surface: p.surface,
+            onSurface: p.text,
+            error: p.danger,
+            onError: p.onDanger,
+          )
+        : ColorScheme.light(
+            primary: p.blue,
+            onPrimary: p.onBlue,
+            surface: p.surface,
+            error: p.danger,
+          ),
+    bottomSheetTheme: BottomSheetThemeData(backgroundColor: p.surface),
+    // Small words in red are too dim at night: palette rule 3.
+    inputDecorationTheme: p.dark
+        ? InputDecorationTheme(errorStyle: TextStyle(color: p.dangerInk))
+        : null,
+    dividerTheme: p.dark ? DividerThemeData(color: p.border) : null,
+    snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
-      backgroundColor: RG.pill,
+      backgroundColor: p.pill,
       contentTextStyle: TextStyle(
         fontFamily: defaultFontFamily,
         fontWeight: FontWeight.w500,
-        color: Colors.white,
+        color: p.onPill,
         fontSize: 14,
         fontFamilyFallback: scriptFontFallbacks,
       ),
@@ -126,37 +193,19 @@ ThemeData railGuardTheme({Locale? locale}) {
   );
 }
 
-/// What the driver can report. [id] is the Firestore object_type.
+/// What the driver can report. [id] is the Firestore object_type. Its colour
+/// is Palette.typeColour.
 class HazardType {
   final String id, label, hint;
   final IconData icon;
-  final Color colour;
-  const HazardType(this.id, this.label, this.hint, this.icon, this.colour);
+  const HazardType(this.id, this.label, this.hint, this.icon);
 }
 
 const hazardTypes = [
-  HazardType('animal', 'Animal', 'Elephant, cattle, dog', Icons.pets, Color(0xFF8B5CF6)),
-  HazardType(
-    'person',
-    'Person',
-    'On or beside the track',
-    Icons.directions_walk,
-    Color(0xFF2F6BFF),
-  ),
-  HazardType(
-    'vehicle',
-    'Vehicle',
-    'Car, tuk-tuk, lorry at a crossing',
-    Icons.directions_car,
-    Color(0xFF0EA5E9),
-  ),
-  HazardType(
-    'obstruction',
-    'Obstruction',
-    'Fallen tree, rocks, debris',
-    Icons.landslide,
-    Color(0xFFD97706),
-  ),
+  HazardType('animal', 'Animal', 'Elephant, cattle, dog', Icons.pets),
+  HazardType('person', 'Person', 'On or beside the track', Icons.directions_walk),
+  HazardType('vehicle', 'Vehicle', 'Car, tuk-tuk, lorry at a crossing', Icons.directions_car),
+  HazardType('obstruction', 'Obstruction', 'Fallen tree, rocks, debris', Icons.landslide),
 ];
 
 /// Type info for any object_type, including ones written by hand or by the
@@ -168,7 +217,6 @@ HazardType typeInfo(String id) => hazardTypes.firstWhere(
     id.isEmpty ? 'Hazard' : id[0].toUpperCase() + id.substring(1),
     '',
     Icons.warning_amber_rounded,
-    RG.info,
   ),
 );
 
@@ -176,13 +224,12 @@ HazardType typeInfo(String id) => hazardTypes.firstWhere(
 class Severity {
   final String id, label, hint;
   final IconData icon;
-  final Color colour;
-  const Severity(this.id, this.label, this.hint, this.icon, this.colour);
+  const Severity(this.id, this.label, this.hint, this.icon);
 }
 
 const severities = [
-  Severity('blocked', 'Line blocked', 'Train cannot pass', Icons.do_not_disturb_on, RG.danger),
-  Severity('near', 'Near the line', 'Pass with caution', Icons.warning_amber_rounded, RG.warn),
+  Severity('blocked', 'Line blocked', 'Train cannot pass', Icons.do_not_disturb_on),
+  Severity('near', 'Near the line', 'Pass with caution', Icons.warning_amber_rounded),
 ];
 
 /// Missing or unknown severity is shown, and treated, as blocked (fail-safe).
@@ -194,7 +241,6 @@ Severity severityInfo(Hazard h) => h.blocked
               'Line blocked (assumed)',
               'Severity not given',
               Icons.do_not_disturb_on,
-              RG.danger,
             ))
     : severities[1];
 
@@ -211,13 +257,6 @@ String reporterText(Hazard h) {
       return 'Source unknown$unit';
   }
 }
-
-Color levelColour(AlertLevel l) => switch (l) {
-  AlertLevel.stop => RG.danger,
-  AlertLevel.caution => RG.warn,
-  AlertLevel.info => RG.info,
-  AlertLevel.none => const Color(0xFF9CA3AF),
-};
 
 String levelName(AlertLevel l) => switch (l) {
   AlertLevel.stop => 'STOP',
@@ -266,15 +305,16 @@ const _days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 /// "Mon 10" for the status card.
 String dayLabel(DateTime t) => '${_days[t.weekday - 1]} ${t.day}';
 
-/// Round icon in a tinted circle: hazard types, severities, list rows.
-Widget iconCircle(IconData icon, Color colour, {double size = 44, bool filled = false}) =>
+/// Round icon in a tinted circle: hazard types, severities, list rows. With
+/// [on], the circle is filled with [colour] and the icon is drawn in [on].
+Widget iconCircle(IconData icon, Color colour, {double size = 44, Color? on}) =>
     Container(
       width: size,
       height: size,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: filled ? colour : colour.withValues(alpha: 0.12),
+        color: on != null ? colour : colour.withValues(alpha: 0.12),
         shape: BoxShape.circle,
       ),
-      child: Icon(icon, color: filled ? Colors.white : colour, size: size * 0.5),
+      child: Icon(icon, color: on ?? colour, size: size * 0.5),
     );

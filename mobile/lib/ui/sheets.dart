@@ -1,4 +1,4 @@
-// Bottom sheets, white with rounded tops (after the design reference):
+// Bottom sheets, cards with rounded tops (after the design reference):
 //   showReportSheet   - what is it (4 types), then how bad (2 severities): two taps
 //   showHazardList    - active hazards as a timeline, most urgent first
 //   showHazardDetail  - everything about one hazard, with "Mark as cleared"
@@ -15,6 +15,7 @@ import '../lifecycle.dart';
 import '../locale_store.dart';
 import '../trains.dart';
 import '../warning.dart';
+import 'palette.dart';
 import 'theme.dart';
 
 Future<T?> _sheet<T>(
@@ -23,7 +24,6 @@ Future<T?> _sheet<T>(
 ) => showModalBottomSheet<T>(
   context: context,
   isScrollControlled: true,
-  backgroundColor: RG.surface,
   shape: const RoundedRectangleBorder(
     borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
   ),
@@ -44,45 +44,49 @@ class _Header extends StatelessWidget {
   final VoidCallback? onLeft; // default: close the sheet
   const _Header(this.left, this.title, {this.onLeft});
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(8, 10, 8, 2),
-    child: Column(
-      children: [
-        Container(
-          width: 36,
-          height: 4,
-          decoration: BoxDecoration(
-            color: RG.border,
-            borderRadius: BorderRadius.circular(2),
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 10, 8, 2),
+      child: Column(
+        children: [
+          Container(
+            width: 36,
+            height: 4,
+            decoration: BoxDecoration(
+              color: p.border,
+              borderRadius: BorderRadius.circular(2),
+            ),
           ),
-        ),
-        const SizedBox(height: 6),
-        SizedBox(
-          height: 44,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton(
-                  onPressed: onLeft ?? () => Navigator.pop(context),
-                  child: Text(
-                    left,
-                    style: const TextStyle(fontSize: 15, color: RG.blue),
+          const SizedBox(height: 6),
+          SizedBox(
+            height: 44,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: onLeft ?? () => Navigator.pop(context),
+                    child: Text(
+                      left,
+                      style: TextStyle(fontSize: 15, color: p.blue),
+                    ),
                   ),
                 ),
-              ),
-              Text(title, style: TS.title),
-            ],
+                Text(title, style: p.title),
+              ],
+            ),
           ),
-        ),
-        const Divider(height: 1, color: RG.border),
-      ],
-    ),
-  );
+          Divider(height: 1, color: p.border),
+        ],
+      ),
+    );
+  }
 }
 
-Widget _choiceRow({
+Widget _choiceRow(
+  Palette p, {
   required Widget lead,
   required String title,
   required String hint,
@@ -99,12 +103,12 @@ Widget _choiceRow({
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title, style: TS.bodyStrong),
-              Text(hint, style: TS.small),
+              Text(title, style: p.bodyStrong),
+              Text(hint, style: p.small),
             ],
           ),
         ),
-        const Icon(Icons.chevron_right_rounded, color: RG.textDim, size: 22),
+        Icon(Icons.chevron_right_rounded, color: p.textDim, size: 22),
       ],
     ),
   ),
@@ -113,6 +117,7 @@ Widget _choiceRow({
 /// How bad is it: two large buttons, one tap. Shared by both report paths.
 Widget _severityStep(BuildContext ctx, HazardType t, {VoidCallback? onBack}) {
   final l10n = AppLocalizations.of(ctx)!;
+  final p = Palette.of(ctx);
   return Column(
     mainAxisSize: MainAxisSize.min,
     children: [
@@ -125,9 +130,9 @@ Widget _severityStep(BuildContext ctx, HazardType t, {VoidCallback? onBack}) {
         padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
         child: Row(
           children: [
-            iconCircle(t.icon, t.colour, size: 36),
+            iconCircle(t.icon, p.typeColour(t.id), size: 36),
             const SizedBox(width: 10),
-            Text(l10n.reportHowBad, style: TS.body),
+            Text(l10n.reportHowBad, style: p.body),
           ],
         ),
       ),
@@ -139,8 +144,8 @@ Widget _severityStep(BuildContext ctx, HazardType t, {VoidCallback? onBack}) {
             height: 76,
             child: FilledButton(
               style: FilledButton.styleFrom(
-                backgroundColor: s.colour,
-                foregroundColor: Colors.white,
+                backgroundColor: p.severityColour(s.id),
+                foregroundColor: p.onSeverity(s.id),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(18),
                 ),
@@ -211,6 +216,7 @@ Future<(String, String)?> showReportSheet(
         }
         // Step 1: what is it.
         final l10n = AppLocalizations.of(ctx)!;
+        final p = Palette.of(ctx);
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -219,12 +225,13 @@ Future<(String, String)?> showReportSheet(
               padding: const EdgeInsets.only(top: 10, bottom: 4),
               child: Text(
                 '${l10n.reportWhatIsIt}  ·  ±${accuracyM.toStringAsFixed(0)} m',
-                style: TS.small,
+                style: p.small,
               ),
             ),
             for (final type in hazardTypes)
               _choiceRow(
-                lead: iconCircle(type.icon, type.colour, size: 46),
+                p,
+                lead: iconCircle(type.icon, p.typeColour(type.id), size: 46),
                 title: localizedHazardType(l10n, type.id),
                 hint: type.hint,
                 onTap: () => setSheet(() => picked = type),
@@ -284,16 +291,16 @@ Future<Hazard?> showHazardList(
   required List<HazardRow> rows,
 }) {
   final now = DateTime.now();
-  return _sheet<Hazard>(
-    context,
-    (ctx) => Column(
+  return _sheet<Hazard>(context, (ctx) {
+    final p = Palette.of(ctx);
+    return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         const _Header('Close', 'Active hazards'),
         if (rows.isEmpty)
-          const Padding(
-            padding: EdgeInsets.fromLTRB(24, 24, 24, 36),
-            child: Text('No reports in the last 30 minutes.', style: TS.body),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 24, 24, 36),
+            child: Text('No reports in the last 30 minutes.', style: p.body),
           )
         else
           Flexible(
@@ -306,7 +313,6 @@ Future<Hazard?> showHazardList(
                 final t = typeInfo(r.hazard.objectType);
                 final s = severityInfo(r.hazard);
                 final time = r.hazard.time;
-                final colour = levelColour(r.level);
                 return InkWell(
                   onTap: () => Navigator.pop(ctx, r.hazard),
                   child: IntrinsicHeight(
@@ -318,13 +324,13 @@ Future<Hazard?> showHazardList(
                           children: [
                             iconCircle(
                               t.icon,
-                              r.level == AlertLevel.none ? t.colour : colour,
+                              r.level == AlertLevel.none ? p.typeColour(t.id) : p.level(r.level),
                               size: 40,
-                              filled: r.level != AlertLevel.none,
+                              on: r.level != AlertLevel.none ? p.onLevel(r.level) : null,
                             ),
                             if (i < rows.length - 1)
                               Expanded(
-                                child: Container(width: 2, color: RG.border),
+                                child: Container(width: 2, color: p.border),
                               ),
                           ],
                         ),
@@ -340,7 +346,7 @@ Future<Hazard?> showHazardList(
                                     Expanded(
                                       child: Text(
                                         '${t.label}  ·  ${r.distance}',
-                                        style: TS.bodyStrong,
+                                        style: p.bodyStrong,
                                       ),
                                     ),
                                     if (r.hazard.pendingSend)
@@ -350,18 +356,18 @@ Future<Hazard?> showHazardList(
                                           vertical: 2,
                                         ),
                                         decoration: BoxDecoration(
-                                          color: const Color(0xFFFEF3C7),
+                                          color: p.noticeBg,
                                           borderRadius: BorderRadius.circular(
                                             8,
                                           ),
                                           border: Border.all(
-                                            color: const Color(0xFFD97706),
+                                            color: p.noticeBorder,
                                           ),
                                         ),
-                                        child: const Text(
+                                        child: Text(
                                           'not yet sent',
                                           style: TextStyle(
-                                            color: Color(0xFF92400E),
+                                            color: p.noticeInk,
                                             fontSize: 10,
                                             fontWeight: FontWeight.w700,
                                           ),
@@ -371,14 +377,12 @@ Future<Hazard?> showHazardList(
                                 ),
                                 Text(
                                   '${t.label}  ·  ${r.distance}',
-                                  style: TS.bodyStrong,
+                                  style: p.bodyStrong,
                                 ),
                                 Text(
                                   '${s.label}  ·  ${r.direction}',
-                                  style: TS.small.copyWith(
-                                    color: r.level == AlertLevel.none
-                                        ? RG.textDim
-                                        : colour,
+                                  style: p.small.copyWith(
+                                    color: p.levelInk(r.level),
                                   ),
                                 ),
                                 Text(
@@ -386,7 +390,7 @@ Future<Hazard?> showHazardList(
                                       ? 'Reported: time unknown'
                                       : 'Reported ${hhmm(time)}  ·  ${ago(time, now)}'
                                             '${r.hazard.reportedBy == 'auto' ? '  ·  camera' : ''}',
-                                  style: TS.small,
+                                  style: p.small,
                                 ),
                               ],
                             ),
@@ -400,18 +404,18 @@ Future<Hazard?> showHazardList(
             ),
           ),
       ],
-    ),
-  );
+    );
+  });
 }
 
-Widget _fact(IconData icon, String text, {Color colour = RG.text}) => Padding(
+Widget _fact(Palette p, IconData icon, String text, {Color? colour}) => Padding(
   padding: const EdgeInsets.symmetric(vertical: 6),
   child: Row(
     children: [
-      Icon(icon, size: 18, color: RG.blue),
+      Icon(icon, size: 18, color: p.blue),
       const SizedBox(width: 12),
       Expanded(
-        child: Text(text, style: TS.body.copyWith(color: colour)),
+        child: Text(text, style: p.body.copyWith(color: colour ?? p.text)),
       ),
     ],
   ),
@@ -435,37 +439,37 @@ Future<HazardDetailAction?> showHazardDetail(
   final t = typeInfo(h.objectType);
   final s = severityInfo(h);
   final time = h.time;
-  final colour = row.level == AlertLevel.none
-      ? t.colour
-      : levelColour(row.level);
-  return _sheet<HazardDetailAction>(
-    context,
-    (ctx) => SingleChildScrollView(
+  return _sheet<HazardDetailAction>(context, (ctx) {
+    final p = Palette.of(ctx);
+    final none = row.level == AlertLevel.none;
+    final colour = none ? p.typeColour(t.id) : p.level(row.level);
+    final on = none ? p.onStatus : p.onLevel(row.level);
+    return SingleChildScrollView(
       padding: const EdgeInsets.only(bottom: 14),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           const _Header('Close', 'Hazard'),
           const SizedBox(height: 16),
-          iconCircle(t.icon, colour, size: 68, filled: true),
+          iconCircle(t.icon, colour, size: 68, on: on),
           const SizedBox(height: 10),
-          Text(t.label, style: TS.title.copyWith(fontSize: 18)),
+          Text(t.label, style: p.title.copyWith(fontSize: 18)),
           const SizedBox(height: 6),
           // Severity chip.
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
             decoration: BoxDecoration(
-              color: s.colour.withValues(alpha: 0.10),
+              color: p.severityColour(s.id).withValues(alpha: 0.10),
               borderRadius: BorderRadius.circular(20),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(s.icon, size: 15, color: s.colour),
+                Icon(s.icon, size: 15, color: p.severityColour(s.id)),
                 const SizedBox(width: 6),
                 Text(
                   '${s.label}  ·  ${s.hint}',
-                  style: TS.small.copyWith(color: s.colour),
+                  style: p.small.copyWith(color: p.severityInk(s.id)),
                 ),
               ],
             ),
@@ -475,23 +479,23 @@ Future<HazardDetailAction?> showHazardDetail(
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
               decoration: BoxDecoration(
-                color: const Color(0xFFFEF3C7),
+                color: p.noticeBg,
                 borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: const Color(0xFFD97706)),
+                border: Border.all(color: p.noticeBorder),
               ),
-              child: const Row(
+              child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
                     Icons.cloud_upload_outlined,
                     size: 15,
-                    color: Color(0xFF92400E),
+                    color: p.noticeInk,
                   ),
-                  SizedBox(width: 6),
+                  const SizedBox(width: 6),
                   Text(
                     'not yet sent  ·  waiting for signal',
                     style: TextStyle(
-                      color: Color(0xFF92400E),
+                      color: p.noticeInk,
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
                     ),
@@ -504,23 +508,26 @@ Future<HazardDetailAction?> showHazardDetail(
             margin: const EdgeInsets.fromLTRB(20, 16, 20, 4),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
             decoration: BoxDecoration(
-              color: RG.surfaceHigh,
+              color: p.surfaceHigh,
               borderRadius: BorderRadius.circular(16),
             ),
             child: Column(
               children: [
                 _fact(
+                  p,
                   Icons.near_me_rounded,
                   row.where,
-                  colour: row.level == AlertLevel.none ? RG.text : colour,
+                  colour: none ? p.text : p.levelInk(row.level),
                 ),
                 _fact(
+                  p,
                   Icons.schedule_rounded,
                   time == null
                       ? 'Time unknown'
                       : 'Reported ${ago(time, DateTime.now())}  (${hhmm(time)})',
                 ),
                 _fact(
+                  p,
                   h.reportedBy == 'auto'
                       ? Icons.videocam_rounded
                       : Icons.person_rounded,
@@ -528,24 +535,28 @@ Future<HazardDetailAction?> showHazardDetail(
                 ),
                 if (h.cameraDistanceM != null)
                   _fact(
+                  p,
                     Icons.straighten_rounded,
                     'Camera measured ${formatDistance(h.cameraDistanceM!)} to it',
                   ),
                 _fact(
+                  p,
                   Icons.verified_rounded,
                   confirmedCountLabel(h.confirmedCount),
-                  colour: h.confirmedCount > 0 ? RG.live : RG.textDim,
+                  colour: h.confirmedCount > 0 ? p.confirmedInk : p.textDim,
                 ),
                 _fact(
+                  p,
                   Icons.visibility_off_rounded,
                   notSeenCountLabel(h.notSeenCount),
-                  colour: RG.textDim,
+                  colour: p.textDim,
                 ),
                 if (h.isAutoReport && h.clearedVotesCount > 0)
                   _fact(
+                  p,
                     Icons.how_to_vote_rounded,
                     '${h.clearedVotesCount} of $autoClearRequiredDrivers drivers marked cleared',
-                    colour: RG.blue,
+                    colour: p.blue,
                   ),
               ],
             ),
@@ -557,7 +568,7 @@ Future<HazardDetailAction?> showHazardDetail(
                   ? 'Camera-reported hazards need $autoClearRequiredDrivers independent drivers to clear before leaving the map.'
                   : 'Clearing removes this warning for every train. Only clear it once the line is clear.',
               textAlign: TextAlign.center,
-              style: TS.small,
+              style: p.small,
             ),
           ),
           Padding(
@@ -567,12 +578,12 @@ Future<HazardDetailAction?> showHazardDetail(
               height: 52,
               child: FilledButton(
                 style: FilledButton.styleFrom(
-                  backgroundColor: RG.pill,
-                  foregroundColor: Colors.white,
+                  backgroundColor: p.quietButton,
+                  foregroundColor: p.onPill,
                   shape: const StadiumBorder(),
                 ),
                 onPressed: () => Navigator.pop(ctx, HazardDetailAction.cleared),
-                child: Text(AppLocalizations.of(ctx)!.btnMarkCleared, style: TS.button),
+                child: Text(AppLocalizations.of(ctx)!.btnMarkCleared, style: p.button),
               ),
             ),
           ),
@@ -587,7 +598,7 @@ Future<HazardDetailAction?> showHazardDetail(
             const SizedBox(height: 8),
             TextButton.icon(
               style: TextButton.styleFrom(
-                foregroundColor: RG.textDim,
+                foregroundColor: p.textDim,
                 padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
               ),
               onPressed: () => Navigator.pop(ctx, HazardDetailAction.retract),
@@ -598,21 +609,21 @@ Future<HazardDetailAction?> showHazardDetail(
                 children: [
                   Text(
                     AppLocalizations.of(ctx)!.retractRemoveMyReport,
-                    style: TS.body.copyWith(
-                      color: RG.textDim,
+                    style: p.body.copyWith(
+                      color: p.textDim,
                       fontWeight: FontWeight.w600,
                       decoration: TextDecoration.underline,
                     ),
                   ),
-                  Text(AppLocalizations.of(ctx)!.retractReportedByMistake, style: TS.small),
+                  Text(AppLocalizations.of(ctx)!.retractReportedByMistake, style: p.small),
                 ],
               ),
             ),
           ],
         ],
       ),
-    ),
-  );
+    );
+  });
 }
 
 /// Asks before withdrawing the driver's own report. Returns true only on an
@@ -631,7 +642,7 @@ Future<bool> confirmRetract(BuildContext context, {required Hazard hazard}) asyn
           child: Text(l10n.retractKeep),
         ),
         TextButton(
-          style: TextButton.styleFrom(foregroundColor: RG.danger),
+          style: TextButton.styleFrom(foregroundColor: Palette.of(ctx).dangerInk),
           onPressed: () => Navigator.pop(ctx, true),
           child: Text(l10n.retractConfirm),
         ),
@@ -652,39 +663,39 @@ Future<HazardPassAnswer?> showStillTherePrompt(
   final s = severityInfo(hazard);
   final typeLabel = localizedHazardType(l10n, hazard.objectType);
   final sevLabel = localizedSeverity(l10n, hazard);
-  return _sheet<HazardPassAnswer>(
-    context,
-    (ctx) => SingleChildScrollView(
+  return _sheet<HazardPassAnswer>(context, (ctx) {
+    final p = Palette.of(ctx);
+    return SingleChildScrollView(
       padding: const EdgeInsets.only(bottom: 18),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           _Header(l10n.btnClose, l10n.promptStillThereTitle),
           const SizedBox(height: 12),
-          iconCircle(t.icon, t.colour, size: 60, filled: true),
+          iconCircle(t.icon, p.typeColour(t.id), size: 60, on: p.onStatus),
           const SizedBox(height: 10),
           Text(
             l10n.promptYouJustPassed(typeLabel),
-            style: TS.title.copyWith(fontSize: 18),
+            style: p.title.copyWith(fontSize: 18),
           ),
           const SizedBox(height: 6),
           Container(
             margin: const EdgeInsets.symmetric(horizontal: 20),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
             decoration: BoxDecoration(
-              color: s.colour.withValues(alpha: 0.10),
+              color: p.severityColour(s.id).withValues(alpha: 0.10),
               borderRadius: BorderRadius.circular(20),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(s.icon, size: 15, color: s.colour),
+                Icon(s.icon, size: 15, color: p.severityColour(s.id)),
                 const SizedBox(width: 6),
                 Flexible(
                   child: Text(
                     '$sevLabel  ·  ${hazard.isAutoReport ? 'Camera' : 'Driver'}${hazard.unitId != null ? ' (${hazard.unitId})' : ''}',
                     overflow: TextOverflow.ellipsis,
-                    style: TS.small.copyWith(color: s.colour),
+                    style: p.small.copyWith(color: p.severityInk(s.id)),
                   ),
                 ),
               ],
@@ -698,8 +709,8 @@ Future<HazardPassAnswer?> showStillTherePrompt(
                     ? '${hazard.clearedVotesCount} of $autoClearRequiredDrivers drivers marked cleared — your clear will remove it.'
                     : 'Camera report — needs $autoClearRequiredDrivers independent drivers to clear.',
                 textAlign: TextAlign.center,
-                style: TS.small.copyWith(
-                  color: RG.blue,
+                style: p.small.copyWith(
+                  color: p.blue,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -714,14 +725,14 @@ Future<HazardPassAnswer?> showStillTherePrompt(
                   height: 52,
                   child: FilledButton.icon(
                     style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF16A34A),
-                      foregroundColor: Colors.white,
+                      backgroundColor: p.confirm,
+                      foregroundColor: p.onStatus,
                       shape: const StadiumBorder(),
                     ),
                     onPressed: () =>
                         Navigator.pop(ctx, HazardPassAnswer.cleared),
                     icon: const Icon(Icons.check_circle_rounded),
-                    label: Text(l10n.answerCleared, style: TS.button),
+                    label: Text(l10n.answerCleared, style: p.button),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -730,14 +741,14 @@ Future<HazardPassAnswer?> showStillTherePrompt(
                   height: 52,
                   child: FilledButton.icon(
                     style: FilledButton.styleFrom(
-                      backgroundColor: RG.warn,
-                      foregroundColor: Colors.white,
+                      backgroundColor: p.warn,
+                      foregroundColor: p.onWarn,
                       shape: const StadiumBorder(),
                     ),
                     onPressed: () =>
                         Navigator.pop(ctx, HazardPassAnswer.stillThere),
                     icon: const Icon(Icons.warning_amber_rounded),
-                    label: Text(l10n.answerStillThere, style: TS.button),
+                    label: Text(l10n.answerStillThere, style: p.button),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -746,17 +757,17 @@ Future<HazardPassAnswer?> showStillTherePrompt(
                   height: 52,
                   child: OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: RG.text,
-                      side: const BorderSide(color: RG.border, width: 1.5),
+                      foregroundColor: p.text,
+                      side: BorderSide(color: p.border, width: 1.5),
                       shape: const StadiumBorder(),
                     ),
                     onPressed: () =>
                         Navigator.pop(ctx, HazardPassAnswer.didNotSee),
-                    icon: const Icon(
+                    icon: Icon(
                       Icons.visibility_off_rounded,
-                      color: RG.textDim,
+                      color: p.textDim,
                     ),
-                    label: Text(l10n.answerDidNotSee, style: TS.button),
+                    label: Text(l10n.answerDidNotSee, style: p.button),
                   ),
                 ),
               ],
@@ -767,13 +778,13 @@ Future<HazardPassAnswer?> showStillTherePrompt(
             child: Text(
               l10n.promptDidNotSeeHint,
               textAlign: TextAlign.center,
-              style: TS.small,
+              style: p.small,
             ),
           ),
         ],
       ),
-    ),
-  );
+    );
+  });
 }
 
 /// Details of another train on the line when its marker or list row is tapped.
@@ -788,9 +799,6 @@ Future<void> showTrainDetail(
   final live = train.isLive(now);
   final isApproaching = conflictInfo?.conflict == TrainConflict.approaching;
   final isOtherLine = conflictInfo?.conflict == TrainConflict.otherLine;
-  final colour = isApproaching
-      ? const Color(0xFF5E35B1)
-      : (live ? RG.blue : RG.info);
   final kmh = train.speedKmh;
   final distText = isOtherLine
       ? (distanceM == null
@@ -801,9 +809,10 @@ Future<void> showTrainDetail(
             : (distanceM == null
                   ? 'Distance unknown (no GPS)'
                   : '${formatDistance(distanceM)} (straight-line) from your train'));
-  return _sheet<void>(
-    context,
-    (ctx) => SingleChildScrollView(
+  return _sheet<void>(context, (ctx) {
+    final p = Palette.of(ctx);
+    final (colour, on, ink) = p.train(approaching: isApproaching, live: live);
+    return SingleChildScrollView(
       padding: const EdgeInsets.only(bottom: 18),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -814,26 +823,26 @@ Future<void> showTrainDetail(
               margin: const EdgeInsets.fromLTRB(20, 10, 20, 4),
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: const Color(0xFFEDE7F6),
+                color: p.conflictBg,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: const Color(0xFF7E57C2), width: 1.5),
+                border: Border.all(color: p.conflictBorder, width: 1.5),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.warning_amber_rounded,
-                        color: Color(0xFF512DA8),
+                        color: p.conflictIcon,
                         size: 22,
                       ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           AppLocalizations.of(ctx)!.advisoryTrainConflict,
-                          style: TS.title.copyWith(
-                            color: const Color(0xFF311B92),
+                          style: p.title.copyWith(
+                            color: p.conflictInk,
                             fontSize: 13,
                             fontWeight: FontWeight.w800,
                             letterSpacing: 0.5,
@@ -847,15 +856,13 @@ Future<void> showTrainDetail(
                             vertical: 2,
                           ),
                           decoration: BoxDecoration(
-                            color: const Color(
-                              0xFF512DA8,
-                            ).withValues(alpha: 0.12),
+                            color: p.conflictIcon.withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(6),
                           ),
-                          child: const Text(
+                          child: Text(
                             'direction unknown',
                             style: TextStyle(
-                              color: Color(0xFF311B92),
+                              color: p.conflictInk,
                               fontSize: 10,
                               fontWeight: FontWeight.w700,
                             ),
@@ -866,33 +873,36 @@ Future<void> showTrainDetail(
                   const SizedBox(height: 8),
                   Text(
                     AppLocalizations.of(ctx)!.advisoryOpposingTrain,
-                    style: TS.bodyStrong.copyWith(
-                      color: const Color(0xFF311B92),
+                    style: p.bodyStrong.copyWith(
+                      color: p.conflictInk,
                       fontSize: 13,
                     ),
                   ),
                   const SizedBox(height: 8),
                   _conflictDetailRow(
+                    p,
                     AppLocalizations.of(ctx)!.advisoryAlongTrackGap,
                     formatDistance(
                       conflictInfo.alongTrackGapM ?? alongTrackM ?? 0,
                     ),
                   ),
                   _conflictDetailRow(
+                    p,
                     AppLocalizations.of(ctx)!.advisoryClosingSpeed,
                     conflictInfo.closingSpeedKmh == null
                         ? 'unknown'
                         : '${conflictInfo.closingSpeedKmh} km/h',
                   ),
                   _conflictDetailRow(
+                    p,
                     AppLocalizations.of(ctx)!.advisoryTimeToMeet,
                     conflictInfo.timeToMeetText,
                   ),
                   const SizedBox(height: 8),
                   Text(
                     AppLocalizations.of(ctx)!.advisoryDisclaimer,
-                    style: TS.small.copyWith(
-                      color: const Color(0xFF512DA8),
+                    style: p.small.copyWith(
+                      color: p.conflictIcon,
                       fontSize: 11,
                       fontStyle: FontStyle.italic,
                     ),
@@ -902,11 +912,11 @@ Future<void> showTrainDetail(
             ),
           ],
           const SizedBox(height: 12),
-          iconCircle(Icons.train_rounded, colour, size: 68, filled: true),
+          iconCircle(Icons.train_rounded, colour, size: 68, on: on),
           const SizedBox(height: 10),
           Text(
             train.trainNo.isEmpty ? train.unitId : 'Train ${train.trainNo}',
-            style: TS.title.copyWith(fontSize: 18),
+            style: p.title.copyWith(fontSize: 18),
           ),
           const SizedBox(height: 6),
           Container(
@@ -923,12 +933,12 @@ Future<void> showTrainDetail(
                       ? Icons.north_east
                       : Icons.south_west,
                   size: 15,
-                  color: colour,
+                  color: ink,
                 ),
                 const SizedBox(width: 6),
                 Text(
                   '${train.service.short}  ·  ${train.service.label}',
-                  style: TS.small.copyWith(color: colour),
+                  style: p.small.copyWith(color: ink),
                 ),
               ],
             ),
@@ -937,59 +947,64 @@ Future<void> showTrainDetail(
             margin: const EdgeInsets.fromLTRB(20, 16, 20, 4),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
             decoration: BoxDecoration(
-              color: RG.surfaceHigh,
+              color: p.surfaceHigh,
               borderRadius: BorderRadius.circular(16),
             ),
             child: Column(
               children: [
                 _fact(
+                  p,
                   Icons.person_rounded,
                   train.driverName.isEmpty
                       ? 'Driver not given'
                       : train.driverName,
                 ),
                 _fact(
+                  p,
                   Icons.confirmation_number_outlined,
                   'Train ${train.trainNo.isEmpty ? '—' : train.trainNo}  ·  ${train.unitId}',
                 ),
                 _fact(
+                  p,
                   train.service == Service.up
                       ? Icons.north_east
                       : Icons.south_west,
                   'Direction: ${train.service.short} (${train.service.label})',
                 ),
                 _fact(
+                  p,
                   Icons.speed_rounded,
                   kmh == null ? 'Speed unknown' : '$kmh km/h',
                 ),
                 _fact(
+                  p,
                   Icons.schedule_rounded,
                   '${trainUpdatedAgo(train.lastSeen, now)}${live ? '' : '  ·  stale'}',
-                  colour: live ? RG.text : RG.textDim,
+                  colour: live ? p.text : p.textDim,
                 ),
-                _fact(Icons.straighten_rounded, distText),
+                _fact(p, Icons.straighten_rounded, distText),
               ],
             ),
           ),
         ],
       ),
-    ),
-  );
+    );
+  });
 }
 
-Widget _conflictDetailRow(String label, String value) => Padding(
+Widget _conflictDetailRow(Palette p, String label, String value) => Padding(
   padding: const EdgeInsets.symmetric(vertical: 2),
   child: Row(
     mainAxisAlignment: MainAxisAlignment.spaceBetween,
     children: [
       Text(
         label,
-        style: const TextStyle(color: Color(0xFF4527A0), fontSize: 12),
+        style: TextStyle(color: p.conflictInk, fontSize: 12),
       ),
       Text(
         value,
-        style: const TextStyle(
-          color: Color(0xFF311B92),
+        style: TextStyle(
+          color: p.conflictInk,
           fontSize: 12,
           fontWeight: FontWeight.w700,
         ),
@@ -1008,18 +1023,18 @@ Future<OtherTrain?> showTrainList(
   Map<String, TrainConflictInfo>? conflicts,
 }) {
   final now = DateTime.now();
-  return _sheet<OtherTrain>(
-    context,
-    (ctx) => Column(
+  return _sheet<OtherTrain>(context, (ctx) {
+    final p = Palette.of(ctx);
+    return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         const _Header('Close', 'Trains on the line'),
         if (trains.isEmpty)
-          const Padding(
-            padding: EdgeInsets.fromLTRB(24, 24, 24, 36),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 24, 24, 36),
             child: Text(
               'No other trains active in the last 5 minutes.',
-              style: TS.body,
+              style: p.body,
             ),
           )
         else
@@ -1029,7 +1044,7 @@ Future<OtherTrain?> showTrainList(
               padding: const EdgeInsets.fromLTRB(20, 10, 20, 18),
               itemCount: trains.length,
               separatorBuilder: (_, _) =>
-                  const Divider(height: 1, color: RG.border),
+                  Divider(height: 1, color: p.border),
               itemBuilder: (_, i) {
                 final t = trains[i];
                 final live = t.isLive(now);
@@ -1057,9 +1072,7 @@ Future<OtherTrain?> showTrainList(
                 final driverLabel = t.driverName.isEmpty
                     ? t.unitId
                     : '${t.driverName} (${t.unitId})';
-                final circleColor = isApproaching
-                    ? const Color(0xFF5E35B1)
-                    : (live ? RG.blue : RG.info);
+                final (circleColor, on, _) = p.train(approaching: isApproaching, live: live);
 
                 return InkWell(
                   onTap: () => Navigator.pop(ctx, t),
@@ -1071,7 +1084,7 @@ Future<OtherTrain?> showTrainList(
                           Icons.train_rounded,
                           circleColor,
                           size: 42,
-                          filled: live,
+                          on: live ? on : null,
                         ),
                         const SizedBox(width: 14),
                         Expanded(
@@ -1080,7 +1093,7 @@ Future<OtherTrain?> showTrainList(
                             children: [
                               Text(
                                 '${t.trainLabel}  ·  $distLabel$speedLabel',
-                                style: TS.bodyStrong,
+                                style: p.bodyStrong,
                               ),
                               if (isApproaching)
                                 Padding(
@@ -1094,31 +1107,31 @@ Future<OtherTrain?> showTrainList(
                                       vertical: 2,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: const Color(0xFFEDE7F6),
+                                      color: p.conflictBg,
                                       borderRadius: BorderRadius.circular(4),
                                     ),
                                     child: Text(
                                       'APPROACHING · ${formatDistance(conflict!.alongTrackGapM ?? 0)} · ${conflict.timeToMeetText}'
                                       '${conflict.isDirectionUnknown ? ' (dir unknown)' : ''}',
-                                      style: const TextStyle(
-                                        color: Color(0xFF4A148C),
+                                      style: TextStyle(
+                                        color: p.conflictInk,
                                         fontSize: 10,
                                         fontWeight: FontWeight.w700,
                                       ),
                                     ),
                                   ),
                                 ),
-                              Text(driverLabel, style: TS.small),
+                              Text(driverLabel, style: p.small),
                               Text(
                                 '${trainUpdatedAgo(t.lastSeen, now)}${live ? '' : '  ·  stale'}',
-                                style: TS.small,
+                                style: p.small,
                               ),
                             ],
                           ),
                         ),
-                        const Icon(
+                        Icon(
                           Icons.chevron_right_rounded,
-                          color: RG.textDim,
+                          color: p.textDim,
                           size: 22,
                         ),
                       ],
@@ -1129,6 +1142,6 @@ Future<OtherTrain?> showTrainList(
             ),
           ),
       ],
-    ),
-  );
+    );
+  });
 }

@@ -13,6 +13,7 @@ import '../account.dart';
 import '../driver.dart';
 import '../l10n/app_localizations.dart';
 import '../locale_store.dart';
+import 'palette.dart';
 import 'theme.dart';
 
 class RegisterScreen extends StatefulWidget {
@@ -41,6 +42,8 @@ class RegisterScreen extends StatefulWidget {
 }
 
 class _RegisterScreenState extends State<RegisterScreen> {
+  Palette get _p => Palette.of(context);
+
   final _form = GlobalKey<FormState>();
   late final TextEditingController _email;
   late final TextEditingController _password;
@@ -150,29 +153,30 @@ class _RegisterScreenState extends State<RegisterScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: RG.surface,
+        backgroundColor: _p.surface,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: const Text('Sign out?', style: TS.title),
-        content: const Text(
+        title: Text('Sign out?', style: _p.title),
+        content: Text(
           'Are you sure you want to sign out of RailGuard? '
           'You will need your email and password to sign back in.',
-          style: TS.body,
+          style: _p.body,
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text(
+            child: Text(
               'Cancel',
               style: TextStyle(
                 fontFamily: defaultFontFamily,
                 fontWeight: FontWeight.w500,
-                color: RG.textDim,
+                color: _p.textDim,
               ),
             ),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: RG.danger,
+              backgroundColor: _p.danger,
+              foregroundColor: _p.onDanger,
               elevation: 0,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
@@ -180,7 +184,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
             ),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Sign out', style: TS.button),
+            child: Text('Sign out', style: _p.button),
           ),
         ],
       ),
@@ -200,15 +204,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
     final editing = widget.existing != null;
     if (editing) {
       return Scaffold(
-        backgroundColor: Colors.white,
+        backgroundColor: _p.surface,
         appBar: AppBar(
-          backgroundColor: RG.surface,
-          surfaceTintColor: RG.surface,
+          backgroundColor: _p.surface,
+          surfaceTintColor: _p.surface,
           elevation: 0,
-          title: Text(l10n.driverDetailsTitle, style: TS.title),
+          title: Text(l10n.driverDetailsTitle, style: _p.title),
           actions: [
             IconButton(
-              icon: const Icon(Icons.logout, color: RG.danger),
+              icon: Icon(Icons.logout, color: _p.danger),
               tooltip: 'Sign out',
               onPressed: _confirmSignOut,
             ),
@@ -233,7 +237,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     const double overlap = 46.0;
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: _p.surface,
       resizeToAvoidBottomInset: true,
       body: SingleChildScrollView(
         child: Stack(
@@ -248,6 +252,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 children: [
                   Image.asset(
                     'assets/images/train4.jpg',
+                    color: _p.photo,
+                    colorBlendMode: BlendMode.modulate,
                     fit: BoxFit.cover,
                     alignment: const Alignment(0, 0.25),
                   ),
@@ -259,17 +265,17 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Text(
+                        Text(
                           'RailGuard',
                           style: TextStyle(
                             fontFamily: defaultFontFamily,
                             fontSize: 28,
                             fontWeight: FontWeight.w700,
-                            color: Colors.white,
+                            color: _p.onPhoto,
                             letterSpacing: 0.2,
                             shadows: [
                               Shadow(
-                                color: Color(0xB3000000),
+                                color: _p.shade.withValues(alpha: 0.7),
                                 blurRadius: 12,
                                 offset: Offset(0, 2),
                               ),
@@ -284,10 +290,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
                             fontFamily: defaultFontFamily,
                             fontSize: 13.5,
                             fontWeight: FontWeight.w500,
-                            color: Colors.white.withValues(alpha: 0.95),
-                            shadows: const [
+                            color: _p.onPhoto.withValues(alpha: 0.95),
+                            shadows: [
                               Shadow(
-                                color: Color(0xB3000000),
+                                color: _p.shade.withValues(alpha: 0.7),
                                 blurRadius: 10,
                                 offset: Offset(0, 1),
                               ),
@@ -306,14 +312,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
             Container(
               width: double.infinity,
               margin: EdgeInsets.only(top: imageHeight - overlap),
-              decoration: const BoxDecoration(
-                color: Colors.white,
+              decoration: BoxDecoration(
+                color: _p.surface,
                 borderRadius: BorderRadius.vertical(
                   top: Radius.circular(50),
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: Color(0x1F000000),
+                    color: _p.shade.withValues(alpha: 0.12),
                     blurRadius: 24,
                     offset: Offset(0, -6),
                   ),
@@ -346,23 +352,23 @@ class _RegisterScreenState extends State<RegisterScreen> {
           if (!editing) ...[
             Text(
               l10n.createAccountTitle,
-              style: const TextStyle(
+              style: TextStyle(
                 fontFamily: defaultFontFamily,
                 fontSize: 22,
                 fontWeight: FontWeight.w700,
-                color: Color(0xFF0F172A),
+                color: _p.text,
                 letterSpacing: -0.2,
                 fontFamilyFallback: scriptFontFallbacks,
               ),
             ),
             const SizedBox(height: 4),
-            const Text(
+            Text(
               'Sign up with your railway staff credentials to start duty',
               style: TextStyle(
                 fontFamily: defaultFontFamily,
                 fontSize: 13,
                 fontWeight: FontWeight.w500,
-                color: Color(0xFF475569),
+                color: _p.textDim,
               ),
             ),
             const SizedBox(height: 18),
@@ -393,7 +399,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   _obscurePassword
                       ? Icons.visibility_outlined
                       : Icons.visibility_off_outlined,
-                  color: const Color(0xFF64748B),
+                  color: _p.hint,
                   size: 20,
                 ),
                 onPressed: () =>
@@ -412,7 +418,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   _obscureConfirm
                       ? Icons.visibility_outlined
                       : Icons.visibility_off_outlined,
-                  color: const Color(0xFF64748B),
+                  color: _p.hint,
                   size: 20,
                 ),
                 onPressed: () =>
@@ -474,8 +480,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
             ],
           ),
           const SizedBox(height: 6),
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 2),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
             child: Text(
               'You are only alerted about hazards and trains running the '
               'same way on the same line.',
@@ -483,7 +489,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 fontFamily: defaultFontFamily,
                 fontSize: 12,
                 fontWeight: FontWeight.w500,
-                color: Color(0xFF475569),
+                color: _p.textDim,
               ),
             ),
           ),
@@ -493,23 +499,23 @@ class _RegisterScreenState extends State<RegisterScreen> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
-                color: RG.danger.withValues(alpha: 0.08),
+                color: _p.danger.withValues(alpha: 0.08),
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: RG.danger.withValues(alpha: 0.30)),
+                border: Border.all(color: _p.danger.withValues(alpha: 0.30)),
               ),
               child: Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.error_outline_rounded,
-                    color: RG.danger,
+                    color: _p.danger,
                     size: 18,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       _inlineError!,
-                      style: TS.small.copyWith(
-                        color: RG.danger,
+                      style: _p.small.copyWith(
+                        color: _p.dangerInk,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -527,29 +533,30 @@ class _RegisterScreenState extends State<RegisterScreen> {
             child: FilledButton(
               onPressed: _saving ? null : _submit,
               style: FilledButton.styleFrom(
-                backgroundColor: RG.brand,
-                disabledBackgroundColor: RG.brand.withValues(alpha: 0.5),
+                backgroundColor: _p.brand,
+                foregroundColor: _p.onDanger,
+                disabledBackgroundColor: _p.brand.withValues(alpha: 0.5),
                 elevation: 0,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
                 ),
               ),
               child: _saving
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 20,
                       height: 20,
                       child: CircularProgressIndicator(
                         strokeWidth: 2.2,
-                        color: Colors.white,
+                        color: _p.onDanger,
                       ),
                     )
                   : Text(
                       editing ? l10n.btnSaveChanges : l10n.btnStartDuty,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontFamily: defaultFontFamily,
                         fontSize: 15.5,
                         fontWeight: FontWeight.w600,
-                        color: Colors.white,
+                        color: _p.onDanger,
                         letterSpacing: 0.3,
                         fontFamilyFallback: scriptFontFallbacks,
                       ),
@@ -562,24 +569,24 @@ class _RegisterScreenState extends State<RegisterScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const Text(
+                Text(
                   'Already have an account? ',
                   style: TextStyle(
                     fontFamily: defaultFontFamily,
                     fontSize: 13,
                     fontWeight: FontWeight.w500,
-                    color: Color(0xFF475569),
+                    color: _p.textDim,
                   ),
                 ),
                 GestureDetector(
                   onTap: widget.onBackToLogin,
-                  child: const Text(
+                  child: Text(
                     'Sign In',
                     style: TextStyle(
                       fontFamily: defaultFontFamily,
                       fontSize: 13,
                       fontWeight: FontWeight.w700,
-                      color: RG.brand,
+                      color: _p.dangerInk,
                     ),
                   ),
                 ),
@@ -591,8 +598,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
             const SizedBox(height: 18),
             OutlinedButton.icon(
               style: OutlinedButton.styleFrom(
-                foregroundColor: RG.danger,
-                side: const BorderSide(color: RG.danger, width: 1.2),
+                foregroundColor: _p.dangerInk,
+                side: BorderSide(color: _p.danger, width: 1.2),
                 padding: const EdgeInsets.symmetric(vertical: 13),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(13),
@@ -631,9 +638,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
         Container(
           padding: const EdgeInsets.all(4),
           decoration: BoxDecoration(
-            color: const Color(0xFFF1F5F9),
+            color: _p.chip,
             borderRadius: BorderRadius.circular(13),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
+            border: Border.all(color: _p.line),
           ),
           child: Row(
             children: [
@@ -648,13 +655,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       decoration: BoxDecoration(
                         // Selected language highlighted in our theme red color
                         color: activeCode == loc.languageCode
-                            ? RG.brand
+                            ? _p.brand
                             : Colors.transparent,
                         borderRadius: BorderRadius.circular(10),
                         boxShadow: activeCode == loc.languageCode
                             ? [
                                 BoxShadow(
-                                  color: RG.brand.withValues(alpha: 0.28),
+                                  color: _p.brand.withValues(alpha: 0.28),
                                   blurRadius: 8,
                                   offset: const Offset(0, 2),
                                 ),
@@ -669,8 +676,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                               ? FontWeight.w600
                               : FontWeight.w500,
                           color: activeCode == loc.languageCode
-                              ? Colors.white
-                              : const Color(0xFF334155),
+                              ? _p.onDanger
+                              : _p.textMid,
                           fontFamily:
                               fontFamilyForLocale(loc) ?? defaultFontFamily,
                           fontFamilyFallback: scriptFontFallbacks,
@@ -688,10 +695,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 2),
             child: Text(
               l10n.unreviewedTranslationNotice,
-              style: const TextStyle(
+              style: TextStyle(
                 fontFamily: defaultFontFamily,
                 fontSize: 11.5,
-                color: Color(0xFF92400E),
+                color: _p.noticeInk,
                 fontWeight: FontWeight.w500,
                 fontFamilyFallback: scriptFontFallbacks,
               ),
@@ -706,18 +713,18 @@ class _RegisterScreenState extends State<RegisterScreen> {
     children: [
       Text(
         t,
-        style: const TextStyle(
+        style: TextStyle(
           fontFamily: defaultFontFamily,
           fontSize: 11.5,
           fontWeight: FontWeight.w700,
-          color: Color(0xFF334155),
+          color: _p.textMid,
           letterSpacing: 0.8,
           fontFamilyFallback: scriptFontFallbacks,
         ),
       ),
       const SizedBox(width: 10),
-      const Expanded(
-        child: Divider(height: 1, thickness: 1, color: Color(0xFFE2E8F0)),
+      Expanded(
+        child: Divider(height: 1, thickness: 1, color: _p.line),
       ),
     ],
   );
@@ -741,11 +748,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
     inputFormatters: formatters,
     obscureText: obscure,
     scrollPadding: const EdgeInsets.only(bottom: 140),
-    style: const TextStyle(
+    style: TextStyle(
       fontFamily: defaultFontFamily,
       fontSize: 14.5,
       fontWeight: FontWeight.w500,
-      color: Color(0xFF0F172A),
+      color: _p.text,
       fontFamilyFallback: scriptFontFallbacks,
     ),
     onChanged: (_) {
@@ -753,43 +760,43 @@ class _RegisterScreenState extends State<RegisterScreen> {
     },
     decoration: InputDecoration(
       filled: true,
-      fillColor: const Color(0xFFF8FAFC),
+      fillColor: _p.field,
       hintText: hintText,
-      hintStyle: const TextStyle(
+      hintStyle: TextStyle(
         fontFamily: defaultFontFamily,
         fontSize: 13.5,
         fontWeight: FontWeight.w500,
-        color: Color(0xFF64748B),
+        color: _p.hint,
       ),
       helperText: helperText,
-      helperStyle: const TextStyle(
+      helperStyle: TextStyle(
         fontFamily: defaultFontFamily,
         fontSize: 11.5,
         fontWeight: FontWeight.w500,
-        color: Color(0xFF475569),
+        color: _p.textDim,
       ),
-      prefixIcon: Icon(icon, color: const Color(0xFF475569), size: 20),
+      prefixIcon: Icon(icon, color: _p.textDim, size: 20),
       suffixIcon: suffix,
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(13),
-        borderSide: const BorderSide(color: Color(0xFFCBD5E1), width: 1.2),
+        borderSide: BorderSide(color: _p.fieldBorder, width: 1.2),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(13),
-        borderSide: const BorderSide(color: Color(0xFFCBD5E1), width: 1.2),
+        borderSide: BorderSide(color: _p.fieldBorder, width: 1.2),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(13),
-        borderSide: const BorderSide(color: RG.brand, width: 1.6),
+        borderSide: BorderSide(color: _p.brand, width: 1.6),
       ),
       errorBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(13),
-        borderSide: const BorderSide(color: RG.danger, width: 1.2),
+        borderSide: BorderSide(color: _p.danger, width: 1.2),
       ),
       focusedErrorBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(13),
-        borderSide: const BorderSide(color: RG.danger, width: 1.6),
+        borderSide: BorderSide(color: _p.danger, width: 1.6),
       ),
     ),
   );
@@ -804,11 +811,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
         padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
         decoration: BoxDecoration(
           color: on
-              ? RG.brand.withValues(alpha: 0.08)
-              : const Color(0xFFF8FAFC),
+              ? _p.brand.withValues(alpha: 0.08)
+              : _p.field,
           borderRadius: BorderRadius.circular(13),
           border: Border.all(
-            color: on ? RG.brand : const Color(0xFFCBD5E1),
+            color: on ? _p.brand : _p.fieldBorder,
             width: on ? 1.6 : 1.2,
           ),
         ),
@@ -819,7 +826,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
               s == Service.up
                   ? Icons.north_east_rounded
                   : Icons.south_west_rounded,
-              color: on ? RG.brand : const Color(0xFF475569),
+              color: on ? _p.brand : _p.textDim,
               size: 20,
             ),
             const SizedBox(width: 8),
@@ -833,18 +840,18 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       fontFamily: defaultFontFamily,
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
-                      color: on ? RG.brand : const Color(0xFF0F172A),
+                      color: on ? _p.dangerInk : _p.text,
                     ),
                   ),
                   Text(
                     s == Service.up ? l10n.serviceUpDesc : l10n.serviceDownDesc,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontFamily: defaultFontFamily,
                       fontSize: 11,
                       fontWeight: FontWeight.w500,
-                      color: Color(0xFF475569),
+                      color: _p.textDim,
                       fontFamilyFallback: scriptFontFallbacks,
                     ),
                   ),

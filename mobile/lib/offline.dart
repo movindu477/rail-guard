@@ -3,6 +3,7 @@
 /// tested directly in test/offline_test.dart.
 library;
 
+import 'line_status.dart';
 import 'warning.dart';
 
 /// Minimum distance moved (metres) before triggering an early position upload.
@@ -13,9 +14,6 @@ const Duration uploadHeartbeatInterval = Duration(seconds: 30);
 
 /// Cadence for checking/uploading position while moving (5 s -> 720/hr).
 const Duration uploadMovingCadence = Duration(seconds: 5);
-
-/// Feeds older than 60 seconds without a server update are considered stale.
-const Duration feedStaleThreshold = Duration(seconds: 60);
 
 /// Pending reports still unsent after 5 minutes trigger an explicit warning.
 const Duration pendingReportWarnAge = Duration(minutes: 5);
@@ -138,6 +136,12 @@ class FeedFreshnessTracker {
     return h >= t ? h : t;
   }
 
+  /// When the staler of the two last heard from the server, or since start.
+  DateTime get oldestFeedAt {
+    final h = lastHazardServerUpdate ?? startedAt, t = lastTrainServerUpdate ?? startedAt;
+    return h.isBefore(t) ? h : t;
+  }
+
   /// True when either the hazard feed or the train feed is stale by MORE than
   /// 60 seconds (59 s -> false, 60 s -> false, 61 s -> true).
   bool isStale(DateTime now) => oldestFeedAge(now) > feedStaleThreshold;
@@ -150,59 +154,6 @@ class FeedFreshnessTracker {
     final age = oldestFeedAge(now);
     return 'No signal — hazards shown were last updated ${staleAgeText(age)}.';
   }
-}
-
-/// Visual state for the status card when there is no active hazard warning ahead.
-class StatusCardDisplay {
-  final String title;
-  final String subtitle;
-  final String tag;
-  final bool isAmberWarning;
-
-  const StatusCardDisplay({
-    required this.title,
-    required this.subtitle,
-    this.tag = '',
-    this.isAmberWarning = false,
-  });
-}
-
-/// Computes the hazard status card copy when no cached hazard warning is ahead.
-///
-/// Safety rule: while the feed is stale, the status card MUST NEVER read
-/// "No hazards ahead". It reads "Cannot check — no signal" in amber.
-StatusCardDisplay resolveNoHazardStatus({
-  required bool feedIsStale,
-  Duration? staleAge,
-  String? hazardProblem,
-  required bool hasGps,
-  String? gpsProblem,
-  int nearbyCount = 0,
-}) {
-  if (feedIsStale) {
-    return StatusCardDisplay(
-      title: 'Cannot check — no signal',
-      subtitle: staleAge != null
-          ? 'Last updated ${staleAgeText(staleAge)} · cached data only'
-          : 'Waiting for server connection',
-      isAmberWarning: true,
-    );
-  }
-  if (hazardProblem != null || !hasGps) {
-    return StatusCardDisplay(
-      title: 'Hazards not checked',
-      subtitle: hazardProblem ?? gpsProblem ?? 'No GPS position',
-      isAmberWarning: true,
-    );
-  }
-  return StatusCardDisplay(
-    title: 'No hazards ahead',
-    subtitle: nearbyCount == 0
-        ? 'Line clear within 3 km'
-        : '$nearbyCount active report${nearbyCount == 1 ? '' : 's'} nearby',
-    tag: 'CLEAR',
-    isAmberWarning: false,
-  );
 }
 
 /// Top-bar pending report count label, e.g. "1 report waiting to send".

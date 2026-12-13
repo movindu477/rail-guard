@@ -24,14 +24,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 const _dutyKey = 'railguard.duty.v1';
 
-/// Metres the train must move before the next position update (off duty).
+/// Metres the train must move before the next position update, on platforms
+/// the app is not built for (desktop).
 const _distanceFilterM = 5;
 
-/// On duty there is no distance filter: a fix arrives every [_dutyInterval]
-/// even while the train stands still. The bubble judges how much "clear" is
-/// worth by the age of the last fix; with a distance filter a standing train
-/// gets no fixes and would show POSITION LOST at every station. Firestore is
-/// not flooded: uploads have their own gate (10 m moved or 30 s).
+/// There is no distance filter: a fix arrives every few seconds ([_dutyInterval]
+/// on duty) even while the train stands still. The bubble and the status card
+/// judge how much "clear" is worth by the age of the last fix; with a distance
+/// filter a standing train gets no fixes and would show POSITION LOST at every
+/// station. Firestore is not flooded: uploads have their own gate (10 m moved
+/// or 30 s).
 const _dutyInterval = Duration(seconds: 3);
 
 enum DutyState { onDuty, offDuty }
@@ -68,10 +70,8 @@ LocationSettings dutyLocationSettings({
   required String trainLabel,
 }) {
   if (!duty.isOn) {
-    return const LocationSettings(
-      accuracy: LocationAccuracy.high,
-      distanceFilter: _distanceFilterM,
-    );
+    // No interval given: geolocator's Android default is a fix every 5 s.
+    return const LocationSettings(accuracy: LocationAccuracy.high, distanceFilter: 0);
   }
 
   if (defaultTargetPlatform == TargetPlatform.android) {

@@ -39,7 +39,8 @@ void main() {
         trainLabel: '1005 UP',
       );
       expect(s.accuracy, LocationAccuracy.high);
-      expect(s.distanceFilter, 5);
+      expect(s.distanceFilter, 0,
+          reason: 'with a filter a standing phone gets no fixes and the card says POSITION LOST');
     });
 
     test('on duty on Android carries a foreground notification', () {

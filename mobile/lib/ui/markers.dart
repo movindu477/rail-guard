@@ -1,10 +1,12 @@
 // Hazard pins drawn in code, after the design reference: a coloured circle
-// with a white border and a white icon, and a point at the bottom.
+// with a light border and the icon in [on], and a point at the bottom.
 
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
+
+import 'palette.dart';
 
 Future<BitmapDescriptor> _draw(Size size, double dpr, void Function(Canvas) paint) async {
   final rec = ui.PictureRecorder();
@@ -19,15 +21,15 @@ Future<BitmapDescriptor> _draw(Size size, double dpr, void Function(Canvas) pain
 }
 
 /// Hazard pin, 48 x 60 logical px; anchor it at (0.5, 1.0), the point.
-Future<BitmapDescriptor> hazardPin(IconData icon, Color colour, double dpr) =>
+Future<BitmapDescriptor> hazardPin(IconData icon, Color colour, Color on, double dpr, Palette p) =>
     _draw(const Size(48, 60), dpr, (c) {
       const centre = Offset(24, 24);
-      // Shadow, point, white ring, coloured disc.
+      // Shadow, point, ring, coloured disc.
       c.drawCircle(
         centre.translate(0, 2),
         23,
         Paint()
-          ..color = const Color(0x33000000)
+          ..color = p.pinShadow
           ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
       );
       c.drawPath(
@@ -36,9 +38,9 @@ Future<BitmapDescriptor> hazardPin(IconData icon, Color colour, double dpr) =>
           ..lineTo(24, 59)
           ..lineTo(33, 42)
           ..close(),
-        Paint()..color = Colors.white,
+        Paint()..color = p.pinRing,
       );
-      c.drawCircle(centre, 23, Paint()..color = Colors.white);
+      c.drawCircle(centre, 23, Paint()..color = p.pinRing);
       c.drawCircle(centre, 19.5, Paint()..color = colour);
       final tp = TextPainter(
         text: TextSpan(
@@ -47,7 +49,7 @@ Future<BitmapDescriptor> hazardPin(IconData icon, Color colour, double dpr) =>
             fontSize: 22,
             fontFamily: icon.fontFamily,
             package: icon.fontPackage,
-            color: Colors.white,
+            color: on,
           ),
         ),
         textDirection: TextDirection.ltr,
@@ -57,15 +59,21 @@ Future<BitmapDescriptor> hazardPin(IconData icon, Color colour, double dpr) =>
 
 /// Hazard pin with an amber "not yet sent" badge drawn directly above it;
 /// 96 x 84 logical px; anchor at (0.5, 1.0), the bottom point.
-Future<BitmapDescriptor> pendingHazardPin(IconData icon, Color colour, double dpr) =>
+Future<BitmapDescriptor> pendingHazardPin(
+  IconData icon,
+  Color colour,
+  Color on,
+  double dpr,
+  Palette p,
+) =>
     _draw(const Size(96, 84), dpr, (c) {
       const centre = Offset(48, 48);
-      // Pin shadow, point, white ring, coloured disc.
+      // Pin shadow, point, ring, coloured disc.
       c.drawCircle(
         centre.translate(0, 2),
         23,
         Paint()
-          ..color = const Color(0x33000000)
+          ..color = p.pinShadow
           ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
       );
       c.drawPath(
@@ -74,9 +82,9 @@ Future<BitmapDescriptor> pendingHazardPin(IconData icon, Color colour, double dp
           ..lineTo(48, 83)
           ..lineTo(57, 66)
           ..close(),
-        Paint()..color = Colors.white,
+        Paint()..color = p.pinRing,
       );
-      c.drawCircle(centre, 23, Paint()..color = Colors.white);
+      c.drawCircle(centre, 23, Paint()..color = p.pinRing);
       c.drawCircle(centre, 19.5, Paint()..color = colour);
       final iconTp = TextPainter(
         text: TextSpan(
@@ -85,7 +93,7 @@ Future<BitmapDescriptor> pendingHazardPin(IconData icon, Color colour, double dp
             fontSize: 22,
             fontFamily: icon.fontFamily,
             package: icon.fontPackage,
-            color: Colors.white,
+            color: on,
           ),
         ),
         textDirection: TextDirection.ltr,
@@ -100,24 +108,24 @@ Future<BitmapDescriptor> pendingHazardPin(IconData icon, Color colour, double dp
       c.drawRRect(
         badgeRect.shift(const Offset(0, 1)),
         Paint()
-          ..color = const Color(0x33000000)
+          ..color = p.pinShadow
           ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2),
       );
-      c.drawRRect(badgeRect, Paint()..color = const Color(0xFFD97706));
+      c.drawRRect(badgeRect, Paint()..color = p.pendingFill);
       c.drawRRect(
         badgeRect,
         Paint()
-          ..color = Colors.white
+          ..color = p.pinRing
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.8,
       );
       final labelTp = TextPainter(
-        text: const TextSpan(
+        text: TextSpan(
           text: 'not yet sent',
           style: TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.w700,
-            color: Colors.white,
+            color: p.onPending,
             letterSpacing: 0.2,
           ),
         ),

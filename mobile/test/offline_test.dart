@@ -148,33 +148,15 @@ void main() {
       expect(tracker.staleBannerText(t4m), isNull);
     });
 
-    test('while stale, status card never returns "No hazards ahead"', () {
-      final status = resolveNoHazardStatus(
-        feedIsStale: true,
-        staleAge: const Duration(minutes: 4),
-        hazardProblem: null,
-        hasGps: true,
-        gpsProblem: null,
-        nearbyCount: 0,
-      );
-
-      expect(status.title, equals('Cannot check — no signal'));
-      expect(status.title, isNot(equals('No hazards ahead')));
-      expect(status.isAmberWarning, isTrue);
-      expect(status.subtitle, contains('4 minutes ago'));
-
-      // When fresh with GPS and no hazards -> returns "No hazards ahead"
-      final fresh = resolveNoHazardStatus(
-        feedIsStale: false,
-        staleAge: null,
-        hazardProblem: null,
-        hasGps: true,
-        gpsProblem: null,
-        nearbyCount: 0,
-      );
-      expect(fresh.title, equals('No hazards ahead'));
-      expect(fresh.isAmberWarning, isFalse);
+    test('oldestFeedAt is the staler of the two feeds', () {
+      final tracker = FeedFreshnessTracker(startedAt: _t0);
+      expect(tracker.oldestFeedAt, _t0);
+      tracker.recordHazardServerUpdate(_t0.add(const Duration(minutes: 4)));
+      expect(tracker.oldestFeedAt, _t0);
+      tracker.recordTrainServerUpdate(_t0.add(const Duration(minutes: 3)));
+      expect(tracker.oldestFeedAt, _t0.add(const Duration(minutes: 3)));
     });
+    // What a stale feed does to the status card: test/status_card_test.dart.
   });
 
   group('PendingReportTracker — unsent reports & 5-min warning (Step 6 Part 3)', () {

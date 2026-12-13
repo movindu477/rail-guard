@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- What Android shows before Flutter draws. The night card colour
+         (Palette.night.surface) at every hour: Android cannot know the app's
+         night mode here, and one white frame in a dark cab costs the driver
+         their dark adaptation. test/launch_screen_test.dart keeps the two equal. -->
+    <color name="launch_background">#14181D</color>
+</resources>

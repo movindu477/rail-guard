@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import '../locale_store.dart';
 import '../warning.dart';
+import 'palette.dart';
 import 'theme.dart';
 
 class StopAlert extends StatelessWidget {
@@ -22,18 +23,19 @@ class StopAlert extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = Palette.of(context);
     final l10n = AppLocalizations.of(context)!;
     final h = warning.hazard;
     final t = typeInfo(h.objectType);
     final time = h.time;
-    const white = TextStyle(
+    final words = TextStyle(
       fontFamily: defaultFontFamily,
       fontWeight: FontWeight.w500,
-      color: Colors.white,
+      color: p.onDanger,
       fontFamilyFallback: scriptFontFallbacks,
     );
     return Material(
-      color: RG.danger,
+      color: p.danger,
       child: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
@@ -42,38 +44,39 @@ class StopAlert extends StatelessWidget {
               if (simulated)
                 Text(
                   'SIMULATED GPS  ·  demo',
-                  style: white.copyWith(
+                  style: words.copyWith(
                     fontSize: 12,
                     letterSpacing: 1.5,
-                    color: Colors.white.withValues(alpha: 0.8),
+                    color: p.soft(p.onDanger, 0.8),
                   ),
                 ),
               const Spacer(),
-              // Hazard icon in a white circle, with a soft ring.
+              // Hazard icon in a circle, with a soft ring. The circle and the button
+              // are card-coloured: at night dark on red, not a white glare.
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: Colors.white.withValues(alpha: 0.2),
+                  color: p.onDanger.withValues(alpha: 0.2),
                 ),
                 child: Container(
                   width: 104,
                   height: 104,
-                  decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.white),
-                  child: Icon(t.icon, size: 56, color: RG.danger),
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: p.surface),
+                  child: Icon(t.icon, size: 56, color: p.danger),
                 ),
               ),
               const SizedBox(height: 18),
               Text(
                 h.blocked ? l10n.stopLineBlocked : l10n.stopNearLine,
                 textAlign: TextAlign.center,
-                style: white.copyWith(fontSize: 22, fontWeight: FontWeight.w600, letterSpacing: 1),
+                style: words.copyWith(fontSize: 22, fontWeight: FontWeight.w600, letterSpacing: 1),
               ),
-              Text(localizedHazardType(l10n, h.objectType), style: white.copyWith(fontSize: 16)),
+              Text(localizedHazardType(l10n, h.objectType), style: words.copyWith(fontSize: 16)),
               const SizedBox(height: 24),
               Text(
                 formatDistance(warning.distanceM),
-                style: white.copyWith(fontSize: 60, fontWeight: FontWeight.w700, height: 1),
+                style: words.copyWith(fontSize: 60, fontWeight: FontWeight.w700, height: 1),
               ),
               const SizedBox(height: 6),
               Text(
@@ -82,15 +85,15 @@ class StopAlert extends StatelessWidget {
                     : (warning.onAnotherLine
                         ? 'ON ANOTHER LINE'
                         : (warning.headingKnown ? l10n.stopAhead : l10n.stopDirectionUnknown)),
-                style: white.copyWith(fontSize: 16, fontWeight: FontWeight.w600, letterSpacing: 1.5),
+                style: words.copyWith(fontSize: 16, fontWeight: FontWeight.w600, letterSpacing: 1.5),
               ),
               const SizedBox(height: 24),
               if (time != null)
-                Text('Reported ${ago(time, DateTime.now())}', style: white.copyWith(fontSize: 15)),
+                Text('Reported ${ago(time, DateTime.now())}', style: words.copyWith(fontSize: 15)),
               Text(
                 reporterText(h),
                 textAlign: TextAlign.center,
-                style: white.copyWith(fontSize: 13, color: Colors.white.withValues(alpha: 0.85)),
+                style: words.copyWith(fontSize: 13, color: p.soft(p.onDanger)),
               ),
               const Spacer(),
               SizedBox(
@@ -98,8 +101,8 @@ class StopAlert extends StatelessWidget {
                 height: 60,
                 child: FilledButton(
                   style: FilledButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    foregroundColor: RG.danger,
+                    backgroundColor: p.surface,
+                    foregroundColor: p.dangerInk,
                     shape: const StadiumBorder(),
                   ),
                   onPressed: onAcknowledge,
