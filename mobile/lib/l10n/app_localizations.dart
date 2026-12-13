@@ -316,6 +316,36 @@ abstract class AppLocalizations {
   /// **'Last updated {age} · cached data only'**
   String statusCachedDataOnly(String age);
 
+  /// No description provided for @statusNotChecked.
+  ///
+  /// In en, this message translates to:
+  /// **'Hazards not checked'**
+  String get statusNotChecked;
+
+  /// No description provided for @statusPositionLost.
+  ///
+  /// In en, this message translates to:
+  /// **'POSITION LOST'**
+  String get statusPositionLost;
+
+  /// No description provided for @statusNoGpsFix.
+  ///
+  /// In en, this message translates to:
+  /// **'No GPS fix'**
+  String get statusNoGpsFix;
+
+  /// No description provided for @statusNoPositionFor.
+  ///
+  /// In en, this message translates to:
+  /// **'No position for {age}'**
+  String statusNoPositionFor(String age);
+
+  /// No description provided for @statusPositionOld.
+  ///
+  /// In en, this message translates to:
+  /// **'Position {age} old · line not seen since'**
+  String statusPositionOld(String age);
+
   /// No description provided for @bannerNoSignal.
   ///
   /// In en, this message translates to:
@@ -525,6 +555,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{hazard}, reported at {time}. Tap to dismiss.'**
   String retractRefusedWhich(String hazard, String time);
+
+  /// No description provided for @ttsBrakeDistance.
+  ///
+  /// In en, this message translates to:
+  /// **'Brake now. {type}. {distance} ahead.'**
+  String ttsBrakeDistance(String type, String distance);
+
+  /// No description provided for @ttsBrakeAhead.
+  ///
+  /// In en, this message translates to:
+  /// **'Brake now. {type} ahead.'**
+  String ttsBrakeAhead(String type);
+
+  /// No description provided for @ttsCautionDistance.
+  ///
+  /// In en, this message translates to:
+  /// **'Caution. {type}. {distance} ahead.'**
+  String ttsCautionDistance(String type, String distance);
+
+  /// No description provided for @ttsCautionAhead.
+  ///
+  /// In en, this message translates to:
+  /// **'Caution. {type} ahead.'**
+  String ttsCautionAhead(String type);
+
+  /// No description provided for @ttsMetres.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} metres'**
+  String ttsMetres(int count);
+
+  /// No description provided for @ttsKilometres.
+  ///
+  /// In en, this message translates to:
+  /// **'{km} kilometres'**
+  String ttsKilometres(String km);
+
+  /// No description provided for @ttsFallbackNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Voice warnings in {language} are not available on this phone. Spoken warnings will use English.'**
+  String ttsFallbackNotice(String language);
 }
 
 class _AppLocalizationsDelegate

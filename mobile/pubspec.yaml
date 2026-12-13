@@ -47,6 +47,7 @@ dependencies:
   shared_preferences: ^2.5.0   # driver registration kept on the phone
   flutter_overlay_window: ^1.0.2
   android_intent_plus: ^6.1.0
+  flutter_tts: ^4.2.5
 
 dev_dependencies:
   flutter_test:
@@ -110,6 +111,7 @@ flutter:
   assets:
     - assets/images/             # logo.jpg (source), logo_mark.png (tool/make_logo_assets.py)
     - assets/map_style.json      # light map: quiet roads, no shops, station names kept
+    - assets/map_style_night.json # the same map, dark; no red in it
     - assets/railway_line.json   # Sri Lanka running lines from OpenStreetMap (tool/railway_from_osm.py)
     - assets/railway_routes.json # Continuous railway routes with chainage (tool/build_railway_routes.py)
     - assets/train_icon.png      # train marker, nose up (tool/make_assets.py)

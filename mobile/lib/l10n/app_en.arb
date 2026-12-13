@@ -50,6 +50,25 @@
       }
     }
   },
+  "statusNotChecked": "Hazards not checked",
+  "statusPositionLost": "POSITION LOST",
+  "statusNoGpsFix": "No GPS fix",
+  "statusNoPositionFor": "No position for {age}",
+  "@statusNoPositionFor": {
+    "placeholders": {
+      "age": {
+        "type": "String"
+      }
+    }
+  },
+  "statusPositionOld": "Position {age} old · line not seen since",
+  "@statusPositionOld": {
+    "placeholders": {
+      "age": {
+        "type": "String"
+      }
+    }
+  },
   "bannerNoSignal": "No signal — hazards shown were last updated {age}.",
   "@bannerNoSignal": {
     "placeholders": {
@@ -112,6 +131,68 @@
         "type": "String"
       },
       "time": {
+        "type": "String"
+      }
+    }
+  },
+  "ttsBrakeDistance": "Brake now. {type}. {distance} ahead.",
+  "@ttsBrakeDistance": {
+    "placeholders": {
+      "type": {
+        "type": "String"
+      },
+      "distance": {
+        "type": "String"
+      }
+    }
+  },
+  "ttsBrakeAhead": "Brake now. {type} ahead.",
+  "@ttsBrakeAhead": {
+    "placeholders": {
+      "type": {
+        "type": "String"
+      }
+    }
+  },
+  "ttsCautionDistance": "Caution. {type}. {distance} ahead.",
+  "@ttsCautionDistance": {
+    "placeholders": {
+      "type": {
+        "type": "String"
+      },
+      "distance": {
+        "type": "String"
+      }
+    }
+  },
+  "ttsCautionAhead": "Caution. {type} ahead.",
+  "@ttsCautionAhead": {
+    "placeholders": {
+      "type": {
+        "type": "String"
+      }
+    }
+  },
+  "ttsMetres": "{count} metres",
+  "@ttsMetres": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ttsKilometres": "{km} kilometres",
+  "@ttsKilometres": {
+    "placeholders": {
+      "km": {
+        "type": "String"
+      }
+    }
+  },
+  "ttsFallbackNotice": "Voice warnings in {language} are not available on this phone. Spoken warnings will use English.",
+  "@ttsFallbackNotice": {
+    "placeholders": {
+      "language": {
         "type": "String"
       }
     }

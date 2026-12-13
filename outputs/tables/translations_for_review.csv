@@ -35,6 +35,11 @@ statusLineClear3km,Line clear within 3 km,කි.මී. 3 ක් ඇතුළ�
 statusClearTag,CLEAR,පැහැදිලිය,தெளிவு,no
 statusCannotCheckNoSignal,Cannot check — no signal,පරීක්ෂා කළ නොහැක — signal නැත,சரிபார்க்க முடியவில்லை — signal இல்லை,no
 statusCachedDataOnly,Last updated {age} · cached data only,අවසන් යාවත්කාලීනය {age} · පැරණි දත්ත පමණි,கடைசி புதுப்பிப்பு {age} · பழைய தரவு மட்டும்,no
+statusNotChecked,Hazards not checked,අනතුරු පරීක්ෂා කර නැත,ஆபத்துகள் சரிபார்க்கப்படவில்லை,no
+statusPositionLost,POSITION LOST,ස්ථානය අහිමියි,இருப்பிடம் இழந்தது,no
+statusNoGpsFix,No GPS fix,GPS ස්ථානයක් නැත,GPS இருப்பிடம் இல்லை,no
+statusNoPositionFor,No position for {age},{age} ක් තිස්සේ ස්ථානයක් නැත,{age} ஆக இருப்பிடம் இல்லை,no
+statusPositionOld,Position {age} old · line not seen since,ස්ථානය {age} පැරණියි · එතැන් සිට මාර්ගය දැක නැත,இருப்பிடம் {age} பழையது · அதன் பின் பாதை பார்க்கப்படவில்லை,no
 bannerNoSignal,No signal — hazards shown were last updated {age}.,Signal නැත — පෙන්වන අනතුරු අවසන් වරට යාවත්කාලීන කළේ {age}.,Signal இல்லை — காட்டப்படும் ஆபத்துகள் கடைசியாக புதுப்பிக்கப்பட்டது {age}.,no
 badgeNotYetSent,not yet sent,තවම යවා නැත,இன்னும் அனுப்பப்படவில்லை,no
 pendingWaitingSingle,1 report waiting to send,වාර්තා 1 ක් යැවීමට රැඳී ඇත,1 புகார் அனுப்ப காத்திருக்கிறது,no
@@ -76,3 +81,10 @@ retractQueued,Removal saved on the phone; uploads when signal returns. You will 
 retractNotAllowed,"Cannot remove: another driver has confirmed it, or more than 5 minutes have passed. Nothing was changed.","ඉවත් කළ නොහැක: වෙනත් රියදුරෙකු එය තහවුරු කර ඇත, නැතහොත් මිනිත්තු 5කට වඩා ගත වී ඇත. කිසිවක් වෙනස් නොකෙරිණි.","நீக்க முடியாது: மற்றொரு ஓட்டுநர் இதை உறுதிப்படுத்தியுள்ளார், அல்லது 5 நிமிடங்களுக்கு மேல் ஆகிவிட்டது. எதுவும் மாற்றப்படவில்லை.",no
 retractRefusedBanner,Your report could not be removed. It is still showing to other drivers.,ඔබේ වාර්තාව ඉවත් කළ නොහැකි විය. එය තවමත් වෙනත් රියදුරන්ට පෙන්වයි.,உங்கள் புகாரை நீக்க முடியவில்லை. இது இன்னும் மற்ற ஓட்டுநர்களுக்குக் காட்டப்படுகிறது.,no
 retractRefusedWhich,"{hazard}, reported at {time}. Tap to dismiss.","{hazard}, {time} ට වාර්තා කළේ. වැසීමට තට්ටු කරන්න.","{hazard}, {time} இல் புகாரளிக்கப்பட்டது. மூட தட்டவும்.",no
+ttsBrakeDistance,Brake now. {type}. {distance} ahead.,දැන් තිරිංග යොදන්න. {type}. ඉදිරියෙන් {distance}.,உடனே பிரேக் போடவும். {type}. {distance} முன்னால்.,no
+ttsBrakeAhead,Brake now. {type} ahead.,දැන් තිරිංග යොදන්න. ඉදිරියෙන් {type}.,உடனே பிரேக் போடவும். முன்னால் {type}.,no
+ttsCautionDistance,Caution. {type}. {distance} ahead.,අවවාදයයි. {type}. ඉදිරියෙන් {distance}.,எச்சரிக்கை. {type}. {distance} முன்னால்.,no
+ttsCautionAhead,Caution. {type} ahead.,අවවාදයයි. ඉදිරියෙන් {type}.,எச்சரிக்கை. முன்னால் {type}.,no
+ttsMetres,{count} metres,මීටර් {count}ක්,{count} மீட்டர்,no
+ttsKilometres,{km} kilometres,කිලෝමීටර් {km}ක්,{km} கிலோமீட்டர்,no
+ttsFallbackNotice,Voice warnings in {language} are not available on this phone. Spoken warnings will use English.,මෙම දුරකථනයේ {language} හඬ අනතුරු ඇඟවීම් නොමැත. හඬ අනතුරු ඇඟවීම් ඉංග්‍රීසියෙන් ඇසෙනු ඇත.,இந்த தொலைபேசியில் {language} குரல் எச்சரிக்கைகள் இல்லை. குரல் எச்சரிக்கைகள் ஆங்கிலத்தில் ஒலிக்கும்.,no

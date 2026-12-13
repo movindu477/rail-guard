@@ -123,6 +123,25 @@ class AppLocalizationsTa extends AppLocalizations {
   }
 
   @override
+  String get statusNotChecked => 'ஆபத்துகள் சரிபார்க்கப்படவில்லை';
+
+  @override
+  String get statusPositionLost => 'இருப்பிடம் இழந்தது';
+
+  @override
+  String get statusNoGpsFix => 'GPS இருப்பிடம் இல்லை';
+
+  @override
+  String statusNoPositionFor(String age) {
+    return '$age ஆக இருப்பிடம் இல்லை';
+  }
+
+  @override
+  String statusPositionOld(String age) {
+    return 'இருப்பிடம் $age பழையது · அதன் பின் பாதை பார்க்கப்படவில்லை';
+  }
+
+  @override
   String bannerNoSignal(String age) {
     return 'Signal இல்லை — காட்டப்படும் ஆபத்துகள் கடைசியாக புதுப்பிக்கப்பட்டது $age.';
   }
@@ -239,5 +258,40 @@ class AppLocalizationsTa extends AppLocalizations {
   @override
   String retractRefusedWhich(String hazard, String time) {
     return '$hazard, $time இல் புகாரளிக்கப்பட்டது. மூட தட்டவும்.';
+  }
+
+  @override
+  String ttsBrakeDistance(String type, String distance) {
+    return 'உடனே பிரேக் போடவும். $type. $distance முன்னால்.';
+  }
+
+  @override
+  String ttsBrakeAhead(String type) {
+    return 'உடனே பிரேக் போடவும். முன்னால் $type.';
+  }
+
+  @override
+  String ttsCautionDistance(String type, String distance) {
+    return 'எச்சரிக்கை. $type. $distance முன்னால்.';
+  }
+
+  @override
+  String ttsCautionAhead(String type) {
+    return 'எச்சரிக்கை. முன்னால் $type.';
+  }
+
+  @override
+  String ttsMetres(int count) {
+    return '$count மீட்டர்';
+  }
+
+  @override
+  String ttsKilometres(String km) {
+    return '$km கிலோமீட்டர்';
+  }
+
+  @override
+  String ttsFallbackNotice(String language) {
+    return 'இந்த தொலைபேசியில் $language குரல் எச்சரிக்கைகள் இல்லை. குரல் எச்சரிக்கைகள் ஆங்கிலத்தில் ஒலிக்கும்.';
   }
 }

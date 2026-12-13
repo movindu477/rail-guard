@@ -122,6 +122,25 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get statusNotChecked => 'Hazards not checked';
+
+  @override
+  String get statusPositionLost => 'POSITION LOST';
+
+  @override
+  String get statusNoGpsFix => 'No GPS fix';
+
+  @override
+  String statusNoPositionFor(String age) {
+    return 'No position for $age';
+  }
+
+  @override
+  String statusPositionOld(String age) {
+    return 'Position $age old · line not seen since';
+  }
+
+  @override
   String bannerNoSignal(String age) {
     return 'No signal — hazards shown were last updated $age.';
   }
@@ -238,5 +257,40 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String retractRefusedWhich(String hazard, String time) {
     return '$hazard, reported at $time. Tap to dismiss.';
+  }
+
+  @override
+  String ttsBrakeDistance(String type, String distance) {
+    return 'Brake now. $type. $distance ahead.';
+  }
+
+  @override
+  String ttsBrakeAhead(String type) {
+    return 'Brake now. $type ahead.';
+  }
+
+  @override
+  String ttsCautionDistance(String type, String distance) {
+    return 'Caution. $type. $distance ahead.';
+  }
+
+  @override
+  String ttsCautionAhead(String type) {
+    return 'Caution. $type ahead.';
+  }
+
+  @override
+  String ttsMetres(int count) {
+    return '$count metres';
+  }
+
+  @override
+  String ttsKilometres(String km) {
+    return '$km kilometres';
+  }
+
+  @override
+  String ttsFallbackNotice(String language) {
+    return 'Voice warnings in $language are not available on this phone. Spoken warnings will use English.';
   }
 }

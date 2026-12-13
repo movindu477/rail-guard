@@ -36,6 +36,11 @@
   "statusClearTag": "පැහැදිලිය",
   "statusCannotCheckNoSignal": "පරීක්ෂා කළ නොහැක — signal නැත",
   "statusCachedDataOnly": "අවසන් යාවත්කාලීනය {age} · පැරණි දත්ත පමණි",
+  "statusNotChecked": "අනතුරු පරීක්ෂා කර නැත",
+  "statusPositionLost": "ස්ථානය අහිමියි",
+  "statusNoGpsFix": "GPS ස්ථානයක් නැත",
+  "statusNoPositionFor": "{age} ක් තිස්සේ ස්ථානයක් නැත",
+  "statusPositionOld": "ස්ථානය {age} පැරණියි · එතැන් සිට මාර්ගය දැක නැත",
   "bannerNoSignal": "Signal නැත — පෙන්වන අනතුරු අවසන් වරට යාවත්කාලීන කළේ {age}.",
   "badgeNotYetSent": "තවම යවා නැත",
   "pendingWaitingSingle": "වාර්තා 1 ක් යැවීමට රැඳී ඇත",
@@ -70,5 +75,12 @@
   "retractQueued": "ඉවත් කිරීම දුරකථනයේ සුරකින ලදී; සංඥා ලැබුණු විට යවනු ලැබේ. එය ප්‍රතික්ෂේප වුවහොත් ඔබට දන්වනු ලැබේ.",
   "retractNotAllowed": "ඉවත් කළ නොහැක: වෙනත් රියදුරෙකු එය තහවුරු කර ඇත, නැතහොත් මිනිත්තු 5කට වඩා ගත වී ඇත. කිසිවක් වෙනස් නොකෙරිණි.",
   "retractRefusedBanner": "ඔබේ වාර්තාව ඉවත් කළ නොහැකි විය. එය තවමත් වෙනත් රියදුරන්ට පෙන්වයි.",
-  "retractRefusedWhich": "{hazard}, {time} ට වාර්තා කළේ. වැසීමට තට්ටු කරන්න."
+  "retractRefusedWhich": "{hazard}, {time} ට වාර්තා කළේ. වැසීමට තට්ටු කරන්න.",
+  "ttsBrakeDistance": "දැන් තිරිංග යොදන්න. {type}. ඉදිරියෙන් {distance}.",
+  "ttsBrakeAhead": "දැන් තිරිංග යොදන්න. ඉදිරියෙන් {type}.",
+  "ttsCautionDistance": "අවවාදයයි. {type}. ඉදිරියෙන් {distance}.",
+  "ttsCautionAhead": "අවවාදයයි. ඉදිරියෙන් {type}.",
+  "ttsMetres": "මීටර් {count}ක්",
+  "ttsKilometres": "කිලෝමීටර් {km}ක්",
+  "ttsFallbackNotice": "මෙම දුරකථනයේ {language} හඬ අනතුරු ඇඟවීම් නොමැත. හඬ අනතුරු ඇඟවීම් ඉංග්‍රීසියෙන් ඇසෙනු ඇත."
 }

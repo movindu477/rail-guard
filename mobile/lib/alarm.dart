@@ -18,6 +18,7 @@ class Alarm {
   final _beep = AudioPlayer();
   final _alarm = AudioPlayer();
   bool _ringing = false;
+  bool _pausedForSpeech = false;
 
   bool get ringing => _ringing;
 
@@ -54,16 +55,45 @@ class Alarm {
     if (_ringing) return;
     _ringing = true;
     if (alarmsMuted) return; // screen still shows STOP; no sound or vibration
-    try {
-      await _alarm.play(AssetSource('sounds/alarm.wav')); // loops (ReleaseMode.loop)
-    } catch (e) {
-      debugPrint('alarm: $e');
+    if (!_pausedForSpeech) {
+      try {
+        await _alarm.play(AssetSource('sounds/alarm.wav')); // loops (ReleaseMode.loop)
+      } catch (e) {
+        debugPrint('alarm: $e');
+      }
     }
     // Long pulses, repeating from index 0 until cancelled.
     await _vibrate(() => Vibration.vibrate(pattern: [0, 900, 400], repeat: 0));
   }
 
+  /// Pauses the looping siren audio while a spoken warning plays after the
+  /// first alarm cycle — speaking over a siren conveys nothing. Vibration and
+  /// [_ringing] stay active, and [resumeAfterSpeech] restarts the siren loop.
+  Future<void> pauseForSpeech() async {
+    _pausedForSpeech = true;
+    if (!_ringing || alarmsMuted) return;
+    try {
+      await _alarm.stop();
+    } catch (e) {
+      debugPrint('alarm pause for speech: $e');
+    }
+  }
+
+  /// Resumes the looping STOP siren as soon as a spoken utterance finishes,
+  /// provided the STOP alert is still active and unacknowledged.
+  Future<void> resumeAfterSpeech() async {
+    if (!_pausedForSpeech) return;
+    _pausedForSpeech = false;
+    if (!_ringing || alarmsMuted) return;
+    try {
+      await _alarm.play(AssetSource('sounds/alarm.wav'));
+    } catch (e) {
+      debugPrint('alarm resume after speech: $e');
+    }
+  }
+
   Future<void> stopStop() async {
+    _pausedForSpeech = false;
     if (!_ringing) return;
     _ringing = false;
     try {

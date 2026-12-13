@@ -36,6 +36,11 @@
   "statusClearTag": "தெளிவு",
   "statusCannotCheckNoSignal": "சரிபார்க்க முடியவில்லை — signal இல்லை",
   "statusCachedDataOnly": "கடைசி புதுப்பிப்பு {age} · பழைய தரவு மட்டும்",
+  "statusNotChecked": "ஆபத்துகள் சரிபார்க்கப்படவில்லை",
+  "statusPositionLost": "இருப்பிடம் இழந்தது",
+  "statusNoGpsFix": "GPS இருப்பிடம் இல்லை",
+  "statusNoPositionFor": "{age} ஆக இருப்பிடம் இல்லை",
+  "statusPositionOld": "இருப்பிடம் {age} பழையது · அதன் பின் பாதை பார்க்கப்படவில்லை",
   "bannerNoSignal": "Signal இல்லை — காட்டப்படும் ஆபத்துகள் கடைசியாக புதுப்பிக்கப்பட்டது {age}.",
   "badgeNotYetSent": "இன்னும் அனுப்பப்படவில்லை",
   "pendingWaitingSingle": "1 புகார் அனுப்ப காத்திருக்கிறது",
@@ -70,5 +75,12 @@
   "retractQueued": "நீக்கம் தொலைபேசியில் சேமிக்கப்பட்டது; சிக்னல் கிடைத்ததும் அனுப்பப்படும். அது மறுக்கப்பட்டால் உங்களுக்குத் தெரிவிக்கப்படும்.",
   "retractNotAllowed": "நீக்க முடியாது: மற்றொரு ஓட்டுநர் இதை உறுதிப்படுத்தியுள்ளார், அல்லது 5 நிமிடங்களுக்கு மேல் ஆகிவிட்டது. எதுவும் மாற்றப்படவில்லை.",
   "retractRefusedBanner": "உங்கள் புகாரை நீக்க முடியவில்லை. இது இன்னும் மற்ற ஓட்டுநர்களுக்குக் காட்டப்படுகிறது.",
-  "retractRefusedWhich": "{hazard}, {time} இல் புகாரளிக்கப்பட்டது. மூட தட்டவும்."
+  "retractRefusedWhich": "{hazard}, {time} இல் புகாரளிக்கப்பட்டது. மூட தட்டவும்.",
+  "ttsBrakeDistance": "உடனே பிரேக் போடவும். {type}. {distance} முன்னால்.",
+  "ttsBrakeAhead": "உடனே பிரேக் போடவும். முன்னால் {type}.",
+  "ttsCautionDistance": "எச்சரிக்கை. {type}. {distance} முன்னால்.",
+  "ttsCautionAhead": "எச்சரிக்கை. முன்னால் {type}.",
+  "ttsMetres": "{count} மீட்டர்",
+  "ttsKilometres": "{km} கிலோமீட்டர்",
+  "ttsFallbackNotice": "இந்த தொலைபேசியில் {language} குரல் எச்சரிக்கைகள் இல்லை. குரல் எச்சரிக்கைகள் ஆங்கிலத்தில் ஒலிக்கும்."
 }
