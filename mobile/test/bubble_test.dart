@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:railguard_app/bubble.dart';
+import 'package:railguard_app/ui/palette.dart';
 
 List<BubbleRailLine> _sampleRailLines() {
   var path = 'assets/railway_line.json';
@@ -51,6 +52,7 @@ void main() {
         headingDeg: 105,
         speedKmh: 52,
         fixAt: now.subtract(const Duration(seconds: 2)),
+        feedAt: now,
         at: now.subtract(const Duration(seconds: 1)),
       );
 
@@ -88,6 +90,7 @@ void main() {
         lon: 79.8656,
         headingDeg: 105,
         fixAt: now.subtract(const Duration(seconds: 3)),
+        feedAt: now,
         at: now.subtract(const Duration(seconds: 1)),
         queued: 2,
         ahead: const [
@@ -116,6 +119,7 @@ void main() {
         lon: 79.8656,
         headingDeg: 285,
         fixAt: now.subtract(const Duration(seconds: 4)),
+        feedAt: now,
         at: now.subtract(const Duration(seconds: 2)),
         ahead: const [
           BubbleHazard(lat: 6.9310, lon: 79.8595, what: 'animal', distanceM: 680, stop: false),
@@ -139,6 +143,7 @@ void main() {
         lat: 6.9292,
         lon: 79.8656,
         fixAt: now.subtract(const Duration(seconds: 30)),
+        feedAt: now,
         at: now.subtract(const Duration(seconds: 2)),
       );
       await tester.pumpWidget(_wrapCard(BubbleCard(data: aging, now: now, lines: railLines)));
@@ -153,6 +158,7 @@ void main() {
         lat: 6.9292,
         lon: 79.8656,
         fixAt: now.subtract(const Duration(seconds: 52)),
+        feedAt: now,
         at: now.subtract(const Duration(seconds: 2)),
       );
       await tester.pumpWidget(_wrapCard(BubbleCard(data: lost, now: now, lines: railLines)));
@@ -165,6 +171,7 @@ void main() {
         trainLabel: '10005 DOWN',
         gpsOk: true,
         fixAt: now.subtract(const Duration(seconds: 25)),
+        feedAt: now,
         at: now.subtract(const Duration(seconds: 25)),
       );
       await tester.pumpWidget(_wrapCard(BubbleCard(data: stale, now: now, lines: railLines)));
@@ -185,6 +192,7 @@ void main() {
         lat: 6.9292,
         lon: 79.8656,
         fixAt: now.subtract(const Duration(seconds: 1)),
+        feedAt: now,
         at: now.subtract(const Duration(seconds: 1)),
         queued: 1,
         ahead: const [
@@ -208,6 +216,49 @@ void main() {
 
       await tester.tap(find.byType(BubbleCard));
       expect(tapped, isTrue);
+    });
+
+    testWidgets('night: every state is a dark card, and only BRAKE NOW has a red edge',
+        (tester) async {
+      BubbleData data({String? level, int fixAge = 2, int pushAge = 1}) => BubbleData(
+            level: level,
+            what: level == null ? null : 'person',
+            distanceM: level == null ? null : 180,
+            gpsOk: true,
+            lat: 6.9292,
+            lon: 79.8656,
+            fixAt: now.subtract(Duration(seconds: fixAge)),
+            feedAt: now,
+            at: now.subtract(Duration(seconds: pushAge)),
+            night: true,
+          );
+      for (final (name, d) in [
+        ('CLEAR', data()),
+        ('BRAKE NOW', data(level: 'BRAKE NOW')),
+        ('CAUTION', data(level: 'CAUTION')),
+        ('CLEAR', data(fixAge: 30)),
+        ('POSITION LOST', data(fixAge: 60)),
+        ('NO DATA', data(pushAge: 30)),
+      ]) {
+        await tester.pumpWidget(_wrapCard(BubbleCard(data: d, now: now, lines: railLines)));
+        expect(tester.takeException(), isNull);
+        expect(find.text(name), findsOneWidget);
+        final deco = tester
+            .widget<Container>(
+              find.descendant(of: find.byType(BubbleCard), matching: find.byType(Container)).first,
+            )
+            .decoration! as BoxDecoration;
+        expect(deco.color, Palette.night.surface, reason: name);
+        expect((deco.border! as Border).top.color == Palette.night.bubbleDanger,
+            name == 'BRAKE NOW', reason: name);
+      }
+    });
+
+    test('night travels in the snapshot; an older one without it means day', () {
+      for (final night in [true, false]) {
+        expect(BubbleData.fromJson(BubbleData(night: night).toJsonString()).night, night);
+      }
+      expect(BubbleData.fromJson('{}').night, isFalse);
     });
   });
 }

@@ -16,20 +16,22 @@
 /// small snapshot with FlutterOverlayWindow.shareData() whenever something
 /// changes, and the bubble renders whatever it last received.
 ///
-/// Layout: a crisp white navigation card with:
+/// Layout: a crisp navigation card, white by day and dark at night, with:
 ///   - Left vertical current-location dot rail (trailing dot -> glowing
 ///     current-location dot + upward heading chevron -> dashed track ahead).
 ///   - Status badge (icon + level), detail line, and footer metadata (train,
-///     freshness age, queued reports) over a soft white scrim.
+///     freshness age, queued reports) over a soft scrim.
 ///   - Full-bleed offline light railway map on the right showing the live blue
 ///     track, current-location pointer, and any alerting hazards ahead.
 ///
 /// Trust. Only the ABSENCE of a warning loses value with age; a warning does
 /// not. So hazard levels are shown whatever the age of the data, and "clear"
-/// is downgraded as the position ages:
+/// is downgraded as the position ages. That rule is in line_status.dart, shared
+/// with the status card in the app, so the two cannot disagree:
 ///   position < 15 s     CLEAR, green
 ///   15 - 45 s           CLEAR, amber, "position 30 s old"
 ///   > 45 s / none       POSITION LOST, grey
+///   feed > 60 s old     CANNOT CHECK, amber: hazards may be missing
 ///   no push for 20 s    NO DATA - app not responding, grey
 /// Colour and word always agree, the icon changes with the level so it reads
 /// without colour, and nothing animates: a moving box in peripheral vision
@@ -54,6 +56,9 @@ import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 // Only the constant: track.dart imports driver.dart (Firestore,
 // SharedPreferences), and nothing of that may run in the overlay engine.
 import 'track.dart' show earthRadiusM;
+import 'line_status.dart';
+import 'night.dart';
+import 'ui/palette.dart';
 
 /// Whether the floating bubble renders the offline light railway mini-map.
 const bubbleShowsMiniMap = true;
@@ -65,12 +70,6 @@ const bubbleShowsMiniMap = true;
 /// killed: the overlay runs in that process and dies with it. A vanished
 /// bubble is a visible failure; a lying one is not.
 const staleAfter = Duration(seconds: 20);
-
-/// "Clear" goes amber once the position is older than this...
-const clearAgingAfter = Duration(seconds: 15);
-
-/// ...and becomes POSITION LOST once older than this.
-const positionLostAfter = Duration(seconds: 45);
 
 /// Default width of the drawn mini-map view, in metres.
 const mapWidthM = 800.0;
@@ -145,7 +144,7 @@ class BubbleHazard {
 class BubbleData {
   const BubbleData({
     this.trainLabel = '',
-    this.level,            // null, 'CAUTION' or 'BRAKE NOW'
+    this.level,            // null, 'INFO', 'CAUTION' or 'BRAKE NOW'
     this.what,             // 'person', 'cow', ...
     this.distanceM,        // null when not measurable
     this.gpsOk = false,
@@ -156,6 +155,9 @@ class BubbleData {
     this.fixAt,            // when the GPS fix was taken (phone clock)
     this.ahead = const [], // hazards in front, nearest first
     this.queued = 0,       // driver reports waiting to send
+    this.feedAt,           // last server update of the staler feed; null = unknown
+    this.feedProblem,      // hazard feed error, if any
+    this.night = false,    // night mode, as the app has it
     this.at,               // when the bubble RECEIVED this snapshot
   });
 
@@ -171,11 +173,15 @@ class BubbleData {
   final DateTime? fixAt;
   final List<BubbleHazard> ahead;
   final int queued;
+  final DateTime? feedAt;
+  final String? feedProblem;
+  final bool night;
   final DateTime? at;
 
   static BubbleData fromJson(String s) {
     final m = jsonDecode(s) as Map<String, dynamic>;
     final fixMs = m['fix_at_ms'] as num?;
+    final feedMs = m['feed_at_ms'] as num?;
     return BubbleData(
       trainLabel: (m['train'] ?? '') as String,
       level: m['level'] as String?,
@@ -192,6 +198,9 @@ class BubbleData {
           BubbleHazard.fromJson(h as Map<String, dynamic>),
       ],
       queued: ((m['queued'] ?? 0) as num).toInt(),
+      feedAt: feedMs == null ? null : DateTime.fromMillisecondsSinceEpoch(feedMs.toInt()),
+      feedProblem: m['feed_problem'] as String?,
+      night: (m['night'] ?? false) as bool,
       at: DateTime.now(),
     );
   }
@@ -209,6 +218,9 @@ class BubbleData {
         'fix_at_ms': fixAt?.millisecondsSinceEpoch,
         'ahead': [for (final h in ahead) h.toJson()],
         'queued': queued,
+        'feed_at_ms': feedAt?.millisecondsSinceEpoch,
+        'feed_problem': feedProblem,
+        'night': night,
       });
 }
 
@@ -240,23 +252,6 @@ class _Status {
   });
 }
 
-const _red = Color(0xFFDC2626);
-const _amber = Color(0xFFD97706);
-const _amberDark = Color(0xFFB45309);
-const _green = Color(0xFF15803D);
-const _grey = Color(0xFF52525B);
-const _blue = Color(0xFF2F6BFF);
-const _ink = Color(0xFF0F172A);
-const _inkDim = Color(0xFF475569);
-const _lineBorder = Color(0xFFE2E8F0);
-
-String _ageText(Duration d) {
-  final s = d.inSeconds.clamp(0, 1 << 30);
-  if (s < 60) return '$s s';
-  if (s < 3600) return '${s ~/ 60} min';
-  return '${s ~/ 3600} h';
-}
-
 String _cap(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
 
 /// One rail line as plain (lat, lon) records, with its bounding box so lines
@@ -279,7 +274,9 @@ class BubbleApp extends StatefulWidget {
 }
 
 class _BubbleAppState extends State<BubbleApp> {
-  BubbleData _data = const BubbleData();
+  // Before the first snapshot the bubble works night out for itself, so it
+  // never opens as a white card in a dark cab.
+  BubbleData _data = BubbleData(night: nightAt(DateTime.now(), wasNight: false));
   StreamSubscription? _sub;
   Timer? _tick;
   List<BubbleRailLine>? _lines;
@@ -341,10 +338,10 @@ class _BubbleAppState extends State<BubbleApp> {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         fontFamily: 'Poppins',
-        brightness: Brightness.light,
+        brightness: _data.night ? Brightness.dark : Brightness.light,
       ),
       home: Material(
-        color: Colors.transparent,
+        type: MaterialType.transparency,
         child: BubbleCard(
           data: _data,
           now: DateTime.now(),
@@ -356,7 +353,7 @@ class _BubbleAppState extends State<BubbleApp> {
   }
 }
 
-/// Pure, testable floating banner card: white background, left current-location
+/// Pure, testable floating banner card: white by day, dark at night, left current-location
 /// dot rail, all driver status details, and live offline railway map on the right.
 class BubbleCard extends StatelessWidget {
   const BubbleCard({
@@ -393,18 +390,21 @@ class BubbleCard extends StatelessWidget {
     return '${_cap(h.what)} · $d$more';
   }
 
+  Palette get _p => data.night ? Palette.night : Palette.day;
+
   _Status _status() {
+    final p = _p;
     // The app has stopped sending: nothing here can be trusted.
     if (_stale) {
-      return const _Status(
+      return _Status(
         level: 'NO DATA',
         detail: 'App not responding',
-        colour: _grey,
-        badgeBg: Color(0xFFF1F5F9),
-        badgeFg: Color(0xFF475569),
-        badgeBorder: Color(0xFFCBD5E1),
-        cardBorder: _lineBorder,
-        leftTint: Colors.white,
+        colour: p.textDim,
+        badgeBg: p.chip,
+        badgeFg: p.textDim,
+        badgeBorder: p.fieldBorder,
+        cardBorder: p.line,
+        leftTint: p.surface,
         icon: Icons.cloud_off_rounded,
       );
     }
@@ -413,12 +413,12 @@ class BubbleCard extends StatelessWidget {
       return _Status(
         level: 'BRAKE NOW',
         detail: _hazardLine(),
-        colour: _red,
-        badgeBg: _red,
-        badgeFg: Colors.white,
-        badgeBorder: _red,
-        cardBorder: _red,
-        leftTint: const Color(0xFFFEF2F2),
+        colour: p.bubbleDanger,
+        badgeBg: p.bubbleDanger,
+        badgeFg: p.onDanger,
+        badgeBorder: p.bubbleDanger,
+        cardBorder: p.bubbleDanger,
+        leftTint: p.dangerTint,
         icon: Icons.do_not_disturb_on_rounded,
         urgent: true,
       );
@@ -427,65 +427,97 @@ class BubbleCard extends StatelessWidget {
       return _Status(
         level: 'CAUTION',
         detail: _hazardLine(),
-        colour: _amber,
-        badgeBg: _amber,
-        badgeFg: Colors.white,
-        badgeBorder: _amber,
-        cardBorder: _amber,
-        leftTint: const Color(0xFFFFFBEB),
+        colour: p.bubbleWarn,
+        badgeBg: p.bubbleWarn,
+        badgeFg: p.onWarn,
+        badgeBorder: p.bubbleWarn,
+        cardBorder: p.bubbleWarn,
+        leftTint: p.warnTint,
         icon: Icons.warning_amber_rounded,
         urgent: true,
       );
     }
-    // No warning: how much that is worth depends on how fresh the position is.
-    final age = _fixAge;
-    if (!data.gpsOk || age == null || age > positionLostAfter) {
+    // A hazard further off than CAUTION: the same word as the status card.
+    if (data.level == 'INFO') {
       return _Status(
-        level: 'POSITION LOST',
-        detail: age == null ? 'No GPS fix' : 'No position for ${_ageText(age)}',
-        colour: _grey,
-        badgeBg: const Color(0xFFF1F5F9),
-        badgeFg: const Color(0xFF475569),
-        badgeBorder: const Color(0xFFCBD5E1),
-        cardBorder: _lineBorder,
-        leftTint: Colors.white,
-        icon: Icons.gps_off_rounded,
+        level: 'INFO',
+        detail: _hazardLine(),
+        colour: p.infoInk,
+        badgeBg: p.chip,
+        badgeFg: p.infoInk,
+        badgeBorder: p.fieldBorder,
+        cardBorder: p.line,
+        leftTint: p.surface,
+        icon: Icons.info_outline_rounded,
       );
     }
-    if (age > clearAgingAfter) {
-      return _Status(
-        level: 'CLEAR',
-        detail: 'Position ${_ageText(age)} old · line not seen since',
-        colour: _amber,
-        badgeBg: const Color(0xFFFEF3C7),
-        badgeFg: _amberDark,
-        badgeBorder: const Color(0xFFFCD34D),
-        cardBorder: const Color(0xFFF59E0B),
-        leftTint: const Color(0xFFFFFDF7),
-        icon: Icons.history_rounded,
-      );
-    }
-    return const _Status(
-      level: 'CLEAR',
-      detail: 'Line clear within 3 km',
-      colour: _green,
-      badgeBg: Color(0xFFDCFCE7),
-      badgeFg: _green,
-      badgeBorder: Color(0xFF86EFAC),
-      cardBorder: _lineBorder,
-      leftTint: Colors.white,
-      icon: Icons.check_circle_rounded,
+    // No warning: how much that is worth depends on how fresh the position and
+    // the hazard feed are. The same rule as the status card in the app.
+    final line = lineStatus(
+      now: now,
+      fixAt: data.fixAt,
+      gpsOk: data.gpsOk,
+      feedAt: data.feedAt,
+      feedProblem: data.feedProblem,
     );
+    return switch (line.state) {
+      LineState.noSignal || LineState.notChecked => _Status(
+        level: line.word,
+        detail: line.detail,
+        colour: p.bubbleWarn,
+        badgeBg: p.bubbleWarn,
+        badgeFg: p.onWarn,
+        badgeBorder: p.bubbleWarn,
+        cardBorder: p.bubbleWarn,
+        leftTint: p.warnTint,
+        icon: line.state == LineState.noSignal
+            ? Icons.signal_wifi_off_rounded
+            : Icons.cloud_off_rounded,
+      ),
+      LineState.positionLost => _Status(
+        level: line.word,
+        detail: line.detail,
+        colour: p.textDim,
+        badgeBg: p.chip,
+        badgeFg: p.textDim,
+        badgeBorder: p.fieldBorder,
+        cardBorder: p.line,
+        leftTint: p.surface,
+        icon: Icons.gps_off_rounded,
+      ),
+      LineState.clearOld => _Status(
+        level: line.word,
+        detail: line.detail,
+        colour: p.bubbleWarn,
+        badgeBg: p.noticeBg,
+        badgeFg: p.agingInk,
+        badgeBorder: p.agingBorder,
+        cardBorder: p.warn,
+        leftTint: p.agingTint,
+        icon: Icons.history_rounded,
+      ),
+      LineState.clear => _Status(
+        level: line.word,
+        detail: line.detail,
+        colour: p.okInk,
+        badgeBg: p.okBg,
+        badgeFg: p.okInk,
+        badgeBorder: p.okBorder,
+        cardBorder: p.line,
+        leftTint: p.surface,
+        icon: Icons.check_circle_rounded,
+      ),
+    };
   }
 
   String _footer() {
     final parts = <String>[if (data.trainLabel.isNotEmpty) data.trainLabel];
     if (_stale) {
       final a = _pushAge;
-      parts.add(a == null ? 'waiting for the app' : 'last update ${_ageText(a)} ago');
+      parts.add(a == null ? 'waiting for the app' : 'last update ${ageText(a)} ago');
     } else {
       final a = _fixAge;
-      if (a != null) parts.add('${_ageText(a)} ago');
+      if (a != null) parts.add('${ageText(a)} ago');
     }
     if (data.queued > 0) {
       parts.add('${data.queued} report${data.queued == 1 ? '' : 's'} queued');
@@ -495,11 +527,13 @@ class BubbleCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = _p;
     final st = _status();
     final hasPos = data.lat != null && data.lon != null;
-    final positionOld = _stale || !data.gpsOk || _fixAge == null || _fixAge! > clearAgingAfter;
+    final positionOld = _stale ||
+        fixTrust(now: now, fixAt: data.fixAt, gpsOk: data.gpsOk) != FixTrust.live;
     final hasAlertHazard = !_stale && (data.level == 'BRAKE NOW' || data.level == 'CAUTION');
-    final dotColour = positionOld ? const Color(0xFF94A3B8) : _blue;
+    final dotColour = positionOld ? p.stale : p.blue;
 
     // Keep typography crisp and prevent system font-size extremes from clipping
     // inside a fixed-size floating overlay window.
@@ -514,7 +548,7 @@ class BubbleCard extends StatelessWidget {
         child: Container(
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: p.surface,
             borderRadius: BorderRadius.circular(24),
             border: Border.all(
               color: st.cardBorder,
@@ -523,7 +557,7 @@ class BubbleCard extends StatelessWidget {
           ),
           child: Stack(
             children: [
-              // Layer 1: Full-bleed crisp white light railway map.
+              // Layer 1: Full-bleed railway map.
               if (bubbleShowsMiniMap)
                 Positioned.fill(
                   child: CustomPaint(
@@ -535,11 +569,12 @@ class BubbleCard extends StatelessWidget {
                       hazards: _stale ? const [] : data.ahead,
                       showTrain: !_stale && hasPos,
                       positionOld: positionOld,
+                      p: p,
                     ),
                   ),
                 ),
 
-              // Layer 2: Soft horizontal white scrim so the left rail and
+              // Layer 2: Soft horizontal scrim so the left rail and
               // status details stay razor-sharp while blending smoothly into
               // the live map on the right.
               Positioned.fill(
@@ -551,10 +586,10 @@ class BubbleCard extends StatelessWidget {
                       stops: const [0.0, 0.42, 0.58, 0.74, 1.0],
                       colors: [
                         st.leftTint,
-                        Colors.white.withValues(alpha: 0.96),
-                        Colors.white.withValues(alpha: 0.74),
-                        Colors.white.withValues(alpha: 0.0),
-                        Colors.white.withValues(alpha: 0.0),
+                        p.surface.withValues(alpha: 0.96),
+                        p.surface.withValues(alpha: 0.74),
+                        p.surface.withValues(alpha: 0.0),
+                        p.surface.withValues(alpha: 0.0),
                       ],
                     ),
                   ),
@@ -577,6 +612,7 @@ class BubbleCard extends StatelessWidget {
                           painter: _LocationRailPainter(
                             dotColour: dotColour,
                             aheadAlertColour: hasAlertHazard ? st.colour : null,
+                            p: p,
                           ),
                         ),
                       ),
@@ -625,8 +661,8 @@ class BubbleCard extends StatelessWidget {
                               st.detail,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: _ink,
+                              style: TextStyle(
+                                color: p.text,
                                 fontSize: 14.5,
                                 height: 1.22,
                                 fontWeight: FontWeight.w600,
@@ -641,7 +677,7 @@ class BubbleCard extends StatelessWidget {
                                   width: 6.5,
                                   height: 6.5,
                                   decoration: BoxDecoration(
-                                    color: positionOld ? const Color(0xFF94A3B8) : const Color(0xFF22C55E),
+                                    color: positionOld ? p.stale : p.live,
                                     shape: BoxShape.circle,
                                   ),
                                 ),
@@ -651,8 +687,8 @@ class BubbleCard extends StatelessWidget {
                                     _footer(),
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: _inkDim,
+                                    style: TextStyle(
+                                      color: p.textDim,
                                       fontSize: 11.5,
                                       height: 1.25,
                                       fontWeight: FontWeight.w500,
@@ -685,10 +721,12 @@ class _LocationRailPainter extends CustomPainter {
   const _LocationRailPainter({
     required this.dotColour,
     this.aheadAlertColour,
+    required this.p,
   });
 
   final Color dotColour;
   final Color? aheadAlertColour;
+  final Palette p;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -701,18 +739,18 @@ class _LocationRailPainter extends CustomPainter {
 
     // 1. Trailing muted dot at the bottom + dashed tail behind the train.
     final tailPaint = Paint()
-      ..color = const Color(0xFFCBD5E1)
+      ..color = p.trackMuted
       ..strokeWidth = 1.8
       ..strokeCap = StrokeCap.round;
     _drawDashedVertical(canvas, cx, dotY + 10.5, bottomY - 5.0, tailPaint);
     canvas.drawCircle(
       Offset(cx, bottomY),
       3.0,
-      Paint()..color = const Color(0xFFCBD5E1),
+      Paint()..color = p.trackMuted,
     );
 
     // 2. Dashed track ahead extending upward from above the arrow.
-    final aheadColor = aheadAlertColour ?? const Color(0xFFCBD5E1);
+    final aheadColor = aheadAlertColour ?? p.trackMuted;
     final upperPaint = Paint()
       ..strokeWidth = 1.9
       ..strokeCap = StrokeCap.round
@@ -764,7 +802,7 @@ class _LocationRailPainter extends CustomPainter {
       9.5,
       Paint()..color = dotColour.withValues(alpha: 0.18),
     );
-    canvas.drawCircle(dotCenter, 6.2, Paint()..color = Colors.white);
+    canvas.drawCircle(dotCenter, 6.2, Paint()..color = p.surface);
     canvas.drawCircle(dotCenter, 4.4, Paint()..color = dotColour);
   }
 
@@ -782,10 +820,10 @@ class _LocationRailPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _LocationRailPainter old) =>
-      old.dotColour != dotColour || old.aheadAlertColour != aheadAlertColour;
+      old.dotColour != dotColour || old.aheadAlertColour != aheadAlertColour || old.p != p;
 }
 
-/// Light-theme offline railway map anchored to the train's current location on
+/// Offline railway map anchored to the train's current location on
 /// the right side of the card. Rotates heading-up when heading is known so the
 /// blue railway line sweeps ahead of the directional pointer.
 class _MiniMapPainter extends CustomPainter {
@@ -797,6 +835,7 @@ class _MiniMapPainter extends CustomPainter {
     required this.hazards,
     required this.showTrain,
     required this.positionOld,
+    required this.p,
   });
 
   final List<BubbleRailLine> lines;
@@ -806,11 +845,11 @@ class _MiniMapPainter extends CustomPainter {
   final List<BubbleHazard> hazards;
   final bool showTrain;
   final bool positionOld;
+  final Palette p;
 
   @override
   void paint(Canvas canvas, Size size) {
-    // Pure white map canvas.
-    canvas.drawRect(Offset.zero & size, Paint()..color = Colors.white);
+    canvas.drawRect(Offset.zero & size, Paint()..color = p.surface);
     if (size.isEmpty) return;
     canvas.clipRect(Offset.zero & size);
 
@@ -910,39 +949,39 @@ class _MiniMapPainter extends CustomPainter {
 
     // Draw secondary tracks softly.
     final secondaryPaint = Paint()
-      ..color = const Color(0xFFCBD5E1)
+      ..color = p.trackMuted
       ..strokeWidth = 2.4
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
-    for (final p in secondaryPaths) {
-      canvas.drawPath(p, secondaryPaint);
+    for (final path in secondaryPaths) {
+      canvas.drawPath(path, secondaryPaint);
     }
 
-    // Draw active railway track in luminous Google/Apple-Maps blue on white.
+    // Draw active railway track in blue.
     final trackGlow = Paint()
-      ..color = _blue.withValues(alpha: 0.16)
+      ..color = p.blue.withValues(alpha: 0.16)
       ..strokeWidth = 11.0
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
     final trackCore = Paint()
-      ..color = _blue
+      ..color = p.blue
       ..strokeWidth = 4.4
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
     final trackHighlight = Paint()
-      ..color = const Color(0xFF93C5FD).withValues(alpha: 0.55)
+      ..color = p.trackShine.withValues(alpha: 0.55)
       ..strokeWidth = 1.3
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
 
-    for (final p in activePaths) {
-      canvas.drawPath(p, trackGlow);
-      canvas.drawPath(p, trackCore);
-      canvas.drawPath(p, trackHighlight);
+    for (final path in activePaths) {
+      canvas.drawPath(path, trackGlow);
+      canvas.drawPath(path, trackCore);
+      canvas.drawPath(path, trackHighlight);
     }
 
     // Draw alerting hazards ahead on the map with compact distance callout.
@@ -951,9 +990,9 @@ class _MiniMapPainter extends CustomPainter {
       if (o.dx < -16 || o.dx > size.width + 16 || o.dy < -16 || o.dy > size.height + 16) {
         continue;
       }
-      final col = h.stop ? _red : _amber;
+      final col = h.stop ? p.bubbleDanger : p.bubbleWarn;
       canvas.drawCircle(o, 12, Paint()..color = col.withValues(alpha: 0.2));
-      canvas.drawCircle(o, 7.5, Paint()..color = Colors.white);
+      canvas.drawCircle(o, 7.5, Paint()..color = p.surface);
       canvas.drawCircle(o, 5.4, Paint()..color = col);
 
       // Compact distance tag when the pin sits in the visible map zone.
@@ -965,12 +1004,12 @@ class _MiniMapPainter extends CustomPainter {
     // Draw the train's current location marker.
     if (!showTrain) return;
     if (positionOld) {
-      canvas.drawCircle(anchor, 8.5, Paint()..color = Colors.white.withValues(alpha: 0.9));
+      canvas.drawCircle(anchor, 8.5, Paint()..color = p.surface.withValues(alpha: 0.9));
       canvas.drawCircle(
         anchor,
         7.0,
         Paint()
-          ..color = const Color(0xFF94A3B8)
+          ..color = p.stale
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2.4,
       );
@@ -978,7 +1017,7 @@ class _MiniMapPainter extends CustomPainter {
     }
 
     // Translucent blue aura around the current-location marker.
-    canvas.drawCircle(anchor, 17, Paint()..color = _blue.withValues(alpha: 0.14));
+    canvas.drawCircle(anchor, 17, Paint()..color = p.blue.withValues(alpha: 0.14));
 
     if (headingDeg != null) {
       // Crisp directional navigation arrowhead pointing UP along heading.
@@ -989,35 +1028,35 @@ class _MiniMapPainter extends CustomPainter {
         ..lineTo(anchor.dx - 8.8, anchor.dy + 8.5)
         ..close();
 
-      // Subtle shadow beneath pointer for depth on white background.
+      // Subtle shadow beneath pointer for depth.
       canvas.drawPath(
         arrow.shift(const Offset(0, 1.8)),
         Paint()
-          ..color = const Color(0x330F172A)
+          ..color = p.pointerShadow
           ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5),
       );
-      // Crisp white outer casing.
+      // Crisp outer casing in the card colour.
       canvas.drawPath(
         arrow,
         Paint()
-          ..color = Colors.white
+          ..color = p.surface
           ..style = PaintingStyle.stroke
           ..strokeWidth = 4.2
           ..strokeJoin = StrokeJoin.round,
       );
       // Vivid blue core pointer.
-      canvas.drawPath(arrow, Paint()..color = _blue);
+      canvas.drawPath(arrow, Paint()..color = p.blue);
     } else {
       // Stationary with no prior heading: crisp glowing current-location dot.
       canvas.drawCircle(
         anchor + const Offset(0, 1.5),
         8.2,
         Paint()
-          ..color = const Color(0x280F172A)
+          ..color = p.pointerShadow
           ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5),
       );
-      canvas.drawCircle(anchor, 8.0, Paint()..color = Colors.white);
-      canvas.drawCircle(anchor, 5.6, Paint()..color = _blue);
+      canvas.drawCircle(anchor, 8.0, Paint()..color = p.surface);
+      canvas.drawCircle(anchor, 5.6, Paint()..color = p.blue);
     }
   }
 
@@ -1053,7 +1092,7 @@ class _MiniMapPainter extends CustomPainter {
 
   void _paintFallbackGrid(Canvas canvas, Size size, Offset anchor) {
     final gridPaint = Paint()
-      ..color = const Color(0xFFF1F5F9)
+      ..color = p.mapGrid
       ..strokeWidth = 1.0;
     const step = 28.0;
     for (var x = anchor.dx % step; x < size.width; x += step) {
@@ -1089,7 +1128,7 @@ class _MiniMapPainter extends CustomPainter {
 
     final spanCells = (sqrt(size.width * size.width + size.height * size.height) / cellPx).ceil() + 1;
     final gridPaint = Paint()
-      ..color = const Color(0xFFF1F5F9)
+      ..color = p.mapGrid
       ..strokeWidth = 1.0;
 
     Offset projectLocal(double eastM, double northM) {
@@ -1110,7 +1149,7 @@ class _MiniMapPainter extends CustomPainter {
   void _paintRangeRings(Canvas canvas, Offset anchor, double pxPerM, double effectiveWidthM) {
     final stepM = effectiveWidthM > 1100 ? 500.0 : 250.0;
     final ringPaint = Paint()
-      ..color = const Color(0xFFE8EEF5)
+      ..color = p.mapRing
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.0;
     for (final mult in [1, 2]) {
@@ -1125,7 +1164,8 @@ class _MiniMapPainter extends CustomPainter {
       text: TextSpan(
         text: label,
         style: TextStyle(
-          color: col,
+          // Red is too dim at night for words this small.
+          color: p.dark && col == p.bubbleDanger ? p.dangerInk : col,
           fontSize: 10,
           fontWeight: FontWeight.w700,
           fontFamily: 'Poppins',
@@ -1145,7 +1185,7 @@ class _MiniMapPainter extends CustomPainter {
       Rect.fromLTWH(left, top, boxW, boxH),
       const Radius.circular(6),
     );
-    canvas.drawRRect(rrect, Paint()..color = Colors.white.withValues(alpha: 0.94));
+    canvas.drawRRect(rrect, Paint()..color = p.surface.withValues(alpha: 0.94));
     canvas.drawRRect(
       rrect,
       Paint()
@@ -1164,5 +1204,6 @@ class _MiniMapPainter extends CustomPainter {
       old.hazards != hazards ||
       old.showTrain != showTrain ||
       old.positionOld != positionOld ||
-      old.lines != lines;
+      old.lines != lines ||
+      old.p != p;
 }

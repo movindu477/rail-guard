@@ -13,7 +13,7 @@ import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter/services.dart' show SystemUiOverlayStyle, rootBundle;
 import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
@@ -26,18 +26,24 @@ import 'driver.dart';
 import 'duty.dart';
 import 'l10n/app_localizations.dart';
 import 'lifecycle.dart';
+import 'line_status.dart';
 import 'locale_store.dart';
+import 'night.dart';
 import 'offline.dart';
 import 'railway.dart';
 import 'sim.dart';
+import 'speech.dart';
 import 'trains.dart';
 import 'ui/login.dart';
 import 'ui/markers.dart';
+import 'ui/palette.dart';
 import 'ui/register.dart';
 import 'ui/sheets.dart';
 import 'ui/splash.dart';
+import 'ui/status_card.dart';
 import 'ui/stop_alert.dart';
 import 'ui/theme.dart';
+import 'voice.dart';
 import 'warning.dart';
 
 /// Entry point for the floating bubble. It runs in a SEPARATE Flutter engine
@@ -63,6 +69,24 @@ class RailGuardApp extends StatefulWidget {
 
 class _RailGuardAppState extends State<RailGuardApp> {
   SplashRoute? _route;
+  Timer? _nightTimer;
+
+  /// Day or night is settled here, above every screen. The map screen also
+  /// updates it with each GPS fix.
+  @override
+  void initState() {
+    super.initState();
+    _nightTimer = Timer.periodic(
+      const Duration(minutes: 1),
+      (_) => nightMode.update(DateTime.now()),
+    );
+  }
+
+  @override
+  void dispose() {
+    _nightTimer?.cancel();
+    super.dispose();
+  }
 
   void _onSignOut() {
     setState(() {
@@ -72,16 +96,28 @@ class _RailGuardAppState extends State<RailGuardApp> {
   }
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<Locale?>(
-    valueListenable: appLocaleNotifier,
-    builder: (context, locale, _) => MaterialApp(
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([appLocaleNotifier, nightMode]),
+    builder: (context, _) => _app(
+      appLocaleNotifier.value,
+      nightMode.value ? Palette.night : Palette.day,
+    ),
+  );
+
+  Widget _app(Locale? locale, Palette palette) => MaterialApp(
       title: 'RailGuard',
       debugShowCheckedModeBanner: false,
       locale: locale,
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       localeResolutionCallback: (device, _) => resolveAppLocale(device),
-      theme: railGuardTheme(locale: locale),
+      theme: railGuardTheme(locale: locale, p: palette),
+      themeAnimationStyle: AnimationStyle.noAnimation,
+      // Status bar icons that can be read: light ones on a dark screen.
+      builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: palette.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+        child: child!,
+      ),
       home: switch (_route) {
         null => SplashScreen(
             onReady: (route, p) => setState(() {
@@ -109,7 +145,6 @@ class _RailGuardAppState extends State<RailGuardApp> {
             onSignOut: _onSignOut,
           ),
       },
-    ),
   );
 }
 
@@ -148,6 +183,8 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
+  Palette get _p => Palette.of(context);
+
   // GPS
   Position? _pos; // latest GPS fix, null until the first one
   double? _lastHeading; // last known heading: kept while standing
@@ -177,6 +214,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final Map<String, StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>> _refusedWatch =
       {}; // one per refused-retract banner, to withdraw it when no longer true
   final _alarm = Alarm();
+  late final _voice = VoiceSpeaker(alarm: _alarm);
   final Set<String> _acknowledged = {}; // STOP alerts the driver has acknowledged
   Timer? _recheck; // re-runs the check while standing still
   Timer? _positionUpload; // 5 s moving cadence, gated by _uploadGate
@@ -191,8 +229,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   // Map
   GoogleMapController? _map;
-  String? _mapStyle;
+  final Map<bool, String> _mapStyles = {}; // by night
+  List<List<LatLng>> _railLines = [];
   Set<Polyline> _rail = {};
+  Palette? _mapPalette; // what _rail and the pins were last drawn in
   RailNetwork? _railNetwork;
   TrackPosition? _prevTrackPos;
   TravelDirection _travelDir = TravelDirection.unknown;
@@ -203,6 +243,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// The most urgent hazard ahead, shown in the status card.
   HazardWarning? get _warning => _ahead.isEmpty ? null : _ahead.first;
+
+  bool get _gpsOk => _pos != null && _gpsProblem == null;
+
+  FixTrust _fixTrust(DateTime now) => fixTrust(now: now, fixAt: _pos?.timestamp, gpsOk: _gpsOk);
+
+  /// What can be said about the line when no hazard is ahead. The bubble gets
+  /// the same inputs and works it out by the same rule.
+  LineStatus _lineStatus(DateTime now) => lineStatus(
+    now: now,
+    fixAt: _pos?.timestamp,
+    gpsOk: _gpsOk,
+    feedAt: _freshness.oldestFeedAt,
+    feedProblem: _hazardProblem,
+  );
 
   /// The STOP alert to show full screen: most urgent one not yet acknowledged.
   HazardWarning? get _stopAlert {
@@ -216,7 +270,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    appLocaleNotifier.addListener(_onLocaleChanged);
     _alarm.init();
+    _initVoice();
     _startHazards();
     _loadRetracts();
     _startTrains();
@@ -231,10 +287,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           _startGps();
         } else if (mounted) {
           setState(() => _gpsProblem = 'Location is off. Turn on location in phone settings.');
+          _pushBubble();
         }
       });
     }
-    WidgetsBinding.instance.addPostFrameCallback((_) => _makeIcons());
     _positionUpload = Timer.periodic(positionUploadInterval, (_) => _uploadPosition());
     _freshnessProbe = Timer.periodic(const Duration(seconds: 25), (_) => _probeServerFreshness());
     _clock = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -245,9 +301,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     });
   }
 
+  /// The line and the pins are drawn ahead of time, so they are redrawn when
+  /// day turns to night.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final p = _p;
+    if (p == _mapPalette) return;
+    _mapPalette = p;
+    _rail = _railPolylines(p);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _makeIcons(p);
+    });
+  }
+
   /// Back from Settings (permission or location changed there): retry.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Timers sleep with the phone: dusk may have passed in a pocket.
+    if (state == AppLifecycleState.resumed) nightMode.update(DateTime.now());
     if (state == AppLifecycleState.resumed && !simMode) _startGps();
     // The bubble is the only warning a driver gets once the app is not in
     // front. It follows duty, not the app: off duty nothing is shown, because
@@ -274,6 +346,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _positionUpload?.cancel();
     _freshnessProbe?.cancel();
     _clock?.cancel();
+    appLocaleNotifier.removeListener(_onLocaleChanged);
+    _voice.dispose();
     _alarm.dispose();
     _map?.dispose();
     super.dispose();
@@ -354,6 +428,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _gpsProblem = null;
       _lastHeading = usableHeading(pos.heading, pos.speed) ?? _lastHeading;
     });
+    nightMode.update(DateTime.now(), lat: pos.latitude, lon: pos.longitude);
     if (firstFix) _uploadPosition();
     // _updateWarning() also pushes the bubble, so every real fix reaches it.
     // (The 15 s re-check pushes too, so the bubble's "app not responding"
@@ -629,10 +704,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           },
           onError: (e) {
             if (mounted) setState(() => _hazardProblem = 'Hazard feed offline');
+            _pushBubble();
           },
         );
-    // The GPS stream is silent while standing still (5 m filter), so re-check
-    // regularly: reports still expire and new ones still show.
+    // Re-check regularly even if no fix arrives: reports still expire and new
+    // ones still show.
     _recheck = Timer.periodic(const Duration(seconds: 15), (_) {
       if (_retracts.withdrawExpired(DateTime.now()) > 0) {
         _saveRetracts();
@@ -859,14 +935,89 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _alarm.stopStop();
       _drainPassPrompts();
     }
+    _evaluateSpeech();
+  }
+
+  Future<void> _initVoice() async {
+    await _voice.init();
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _checkSpeechFallbackNotice();
+      _evaluateSpeech();
+    });
+  }
+
+  void _onLocaleChanged() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _checkSpeechFallbackNotice();
+    });
+  }
+
+  void _checkSpeechFallbackNotice() {
+    if (!mounted || !_voice.languages.isProbed) return;
+    final langCode = Localizations.localeOf(context).languageCode;
+    final res = _voice.languages.resolve(langCode);
+    if (res.showFallbackNoticeOnce) {
+      _showSpeechFallbackSnackBar(langCode);
+    }
+  }
+
+  void _showSpeechFallbackSnackBar(String langCode) {
+    if (!mounted) return;
+    final l10n = AppLocalizations.of(context)!;
+    final msg = l10n.ttsFallbackNotice(speechLanguageDisplayName(langCode));
+    debugPrint('RG_TTS: fallback notice shown for $langCode: $msg');
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 7),
+        content: Text(msg),
+      ),
+    );
+  }
+
+  void _evaluateSpeech() {
+    if (!mounted || !_voice.languages.isProbed) return;
+    if (!_duty.isOn) {
+      unawaited(_voice.stopAll());
+    }
+    final hasSpeakable = _ahead.any(
+      (w) =>
+          (w.level == AlertLevel.stop && !_acknowledged.contains(w.hazard.id)) ||
+          w.level == AlertLevel.caution,
+    );
+    if (!hasSpeakable) {
+      unawaited(_voice.stopAll());
+    }
+    final pos = _pos;
+    final langCode = Localizations.localeOf(context).languageCode;
+    final decision = _voice.planner.evaluate(
+      onDuty: _duty.isOn,
+      candidates: toSpeechCandidates(_ahead),
+      acknowledgedIds: _acknowledged,
+      activeFeedIds: {for (final h in _hazards) h.id},
+      gpsOk: _gpsOk,
+      fixAt: pos?.timestamp,
+      now: DateTime.now(),
+      requestedLanguageCode: langCode,
+      languageSupport: _voice.languages,
+      catalogFor: arbSpeechCatalog,
+    );
+    if (decision == null) return;
+    if (decision.showFallbackNoticeOnce) {
+      _showSpeechFallbackSnackBar(langCode);
+    }
+    _voice.execute(decision, onRepeatCheckDue: _evaluateSpeech);
   }
 
   void _acknowledge(HazardWarning w) {
     setState(() => _acknowledged.add(w.hazard.id));
+    unawaited(_voice.cancelHazard(w.hazard.id));
     if (_stopAlert == null) {
       _alarm.stopStop();
       _drainPassPrompts();
     }
+    _evaluateSpeech();
     // Recorded, to show the alert reached the driver. Does not clear the hazard.
     FirebaseFirestore.instance
         .collection('acknowledgements')
@@ -1134,45 +1285,51 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   // ---------------------------------------------------------------- map
 
   Future<void> _loadMap() async {
-    final style = await rootBundle.loadString('assets/map_style.json');
+    final day = await rootBundle.loadString('assets/map_style.json');
+    final night = await rootBundle.loadString('assets/map_style_night.json');
     final lines = await loadRailway();
     final network = await loadRailNetwork();
     if (!mounted) return;
     setState(() {
-      _mapStyle = style;
+      _mapStyles[false] = day;
+      _mapStyles[true] = night;
       _railNetwork = network;
-      _rail = {
-        for (var i = 0; i < lines.length; i++) ...[
-          // Soft glow under a thin bright line.
-          Polyline(
-            polylineId: PolylineId('glow$i'),
-            points: lines[i],
-            color: RG.blue.withValues(alpha: 0.18),
-            width: 9,
-            zIndex: 0,
-          ),
-          Polyline(
-            polylineId: PolylineId('rail$i'),
-            points: lines[i],
-            color: RG.blue,
-            width: 3,
-            zIndex: 1,
-          ),
-        ],
-      };
+      _railLines = lines;
+      _rail = _railPolylines(_p);
     });
   }
 
-  Future<void> _makeIcons() async {
+  Set<Polyline> _railPolylines(Palette p) => {
+    for (final (i, line) in _railLines.indexed) ...[
+      // Soft glow under a thin bright line.
+      Polyline(
+        polylineId: PolylineId('glow$i'),
+        points: line,
+        color: p.blue.withValues(alpha: 0.18),
+        width: 9,
+        zIndex: 0,
+      ),
+      Polyline(
+        polylineId: PolylineId('rail$i'),
+        points: line,
+        color: p.blue,
+        width: 3,
+        zIndex: 1,
+      ),
+    ],
+  };
+
+  Future<void> _makeIcons(Palette p) async {
     final dpr = MediaQuery.of(context).devicePixelRatio;
     final icons = <String, BitmapDescriptor>{};
     // One pin per hazard type and alert level; 'other' covers unknown types.
     // Also pre-render a "not yet sent" badged pin for offline queued reports.
     for (final t in [...hazardTypes, typeInfo('other')]) {
       for (final level in AlertLevel.values) {
-        final colour = level == AlertLevel.none ? t.colour : levelColour(level);
-        icons['${t.id}/${level.name}'] = await hazardPin(t.icon, colour, dpr);
-        icons['${t.id}/${level.name}/pending'] = await pendingHazardPin(t.icon, colour, dpr);
+        final colour = level == AlertLevel.none ? p.typeColour(t.id) : p.level(level);
+        final on = level == AlertLevel.none ? p.onStatus : p.onLevel(level);
+        icons['${t.id}/${level.name}'] = await hazardPin(t.icon, colour, on, dpr, p);
+        icons['${t.id}/${level.name}/pending'] = await pendingHazardPin(t.icon, colour, on, dpr, p);
       }
     }
     final train = await BitmapDescriptor.asset(
@@ -1180,7 +1337,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       'assets/train_icon.png',
       width: 44,
     );
-    if (!mounted) return;
+    if (!mounted || p != _mapPalette) return; // the mode changed while drawing
     setState(() {
       _icons
         ..clear()
@@ -1200,6 +1357,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Set<Marker> _markers() {
     final levels = {for (final w in _ahead) w.hazard.id: w.level};
+    final mode = _p.dark ? '/night' : '';
     final markers = <Marker>{};
     for (final h in _fresh()) {
       final known = hazardTypes.any((t) => t.id == h.objectType);
@@ -1208,8 +1366,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       final suffix = h.pendingSend ? '/pending' : '';
       markers.add(
         Marker(
-          // Level & pending state in the id: forces Google Maps to redraw when icon swaps.
-          markerId: MarkerId('${h.id}/${level.name}$suffix'),
+          // Level, pending and mode in the id: forces Google Maps to redraw when icon swaps.
+          markerId: MarkerId('${h.id}/${level.name}$suffix$mode'),
           position: LatLng(h.latitude, h.longitude),
           icon: _icons['$key/${level.name}$suffix'] ?? BitmapDescriptor.defaultMarker,
           anchor: const Offset(0.5, 1.0),
@@ -1268,8 +1426,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         circleId: const CircleId('accuracy'),
         center: LatLng(pos.latitude, pos.longitude),
         radius: pos.accuracy,
-        fillColor: RG.blue.withValues(alpha: 0.14),
-        strokeColor: RG.blue.withValues(alpha: 0.45),
+        fillColor: _p.blue.withValues(alpha: 0.14),
+        strokeColor: _p.blue.withValues(alpha: 0.45),
         strokeWidth: 1,
       ),
     };
@@ -1277,9 +1435,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   // ------------------------------------------------------------- screen
   //
-  // After the design reference: full-screen light map; a profile-style pill
+  // After the design reference: full-screen map, light by day and dark at night; a profile-style pill
   // (logo, name, unit) and a bell (active hazards) at the top; a quick-report
-  // rail on the left; at the bottom a dark live-status pill and a white
+  // rail on the left; at the bottom a dark live-status pill and a
   // status card, then a bar with Follow, the red REPORT button and Speed.
 
   @override
@@ -1300,7 +1458,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 },
                 child: GoogleMap(
                   initialCameraPosition: const CameraPosition(target: _colombo, zoom: 13),
-                  style: _mapStyle,
+                  style: _mapStyles[_p.dark],
                   polylines: _rail,
                   markers: _markers(),
                   circles: _circles(),
@@ -1372,31 +1530,41 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  /// The RailGuard logo, centred in a white circle.
+  /// The RailGuard logo, centred in its own circle.
   Widget _logo(double size) => Container(
     width: size,
     height: size,
     decoration: BoxDecoration(
-      color: Colors.white,
+      color: _p.logoDisc,
       shape: BoxShape.circle,
-      border: Border.all(color: RG.border),
+      border: Border.all(color: _p.border),
     ),
-    child: ClipOval(child: Image.asset('assets/images/logo_mark.png', fit: BoxFit.cover)),
+    child: ClipOval(
+      // Multiplied by the disc colour: its white background dims with it.
+      child: Image.asset(
+        'assets/images/logo_mark.png',
+        fit: BoxFit.cover,
+        color: _p.logoDisc,
+        colorBlendMode: BlendMode.modulate,
+      ),
+    ),
   );
 
-  /// White round button with an optional red count badge.
+  /// Round button with an optional red count badge.
   Widget _roundButton(IconData icon, VoidCallback onTap, {int badge = 0}) => Stack(
     clipBehavior: Clip.none,
     children: [
       Container(
-        decoration: const BoxDecoration(shape: BoxShape.circle, boxShadow: cardShadow),
+        decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: _p.cardShadow),
         child: Material(
-          color: Colors.white,
-          shape: const CircleBorder(),
+          color: _p.surface,
+          shape: CircleBorder(
+            side: _p.dark ? BorderSide(color: _p.border) : BorderSide.none,
+          ),
           child: InkWell(
             customBorder: const CircleBorder(),
             onTap: onTap,
-            child: SizedBox(width: 48, height: 48, child: Icon(icon, color: RG.text, size: 24)),
+            child: SizedBox(width: 48, height: 48, child: Icon(icon, color: _p.text, size: 24)),
           ),
         ),
       ),
@@ -1410,14 +1578,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             padding: const EdgeInsets.symmetric(horizontal: 5),
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: RG.brand,
+              color: _p.brand,
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: Colors.white, width: 2),
+              border: Border.all(color: _p.surface, width: 2),
             ),
             child: Text(
               '$badge',
-              style: const TextStyle(
-                color: Colors.white,
+              style: TextStyle(
+                color: _p.onDanger,
                 fontSize: 10,
                 fontWeight: FontWeight.w700,
               ),
@@ -1511,6 +1679,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         );
       }
     } else {
+      await _voice.stopAll();
       await _hideBubble();
     }
     setState(() {
@@ -1521,6 +1690,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     await saveDuty(next);
     await _restartGps();
     if (!mounted) return;
+    if (next.isOn) _evaluateSpeech();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(next.isOn
@@ -1537,14 +1707,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     // On duty without background permission is the misleading state: the
     // driver believes they are visible and they are not, so it is marked.
     final warn = on && !_backgroundAllowed;
+    final p = _p;
     return GestureDetector(
       onTap: () => _setDuty(on ? DutyState.offDuty : DutyState.onDuty),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
-          color: on ? (warn ? const Color(0xFFB45309) : const Color(0xFF15803D)) : Colors.white,
+          color: on ? (warn ? p.offline : p.dutyOn) : p.surface,
           borderRadius: BorderRadius.circular(32),
-          boxShadow: cardShadow,
+          border: on ? null : p.cardEdge,
+          boxShadow: p.cardShadow,
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -1553,13 +1725,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               on ? (warn ? Icons.warning_amber_rounded : Icons.podcasts_rounded)
                  : Icons.pause_circle_outline_rounded,
               size: 18,
-              color: on ? Colors.white : Colors.black54,
+              color: on ? p.onStatus : p.textDim,
             ),
             const SizedBox(width: 6),
             Text(
               warn ? 'App only' : _duty.label,
-              style: TS.small.copyWith(
-                color: on ? Colors.white : Colors.black87,
+              style: p.small.copyWith(
+                color: on ? p.onStatus : p.text,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -1611,7 +1783,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       overlayContent: 'Watching the line',
       visibility: NotificationVisibility.visibilityPublic,
     );
-    await _pushBubble();
+    // The bubble's engine is still starting, so a snapshot sent now can be
+    // lost. With fixes arriving the next one follows in seconds; with GPS lost
+    // it would be up to 15 s of "App not responding" instead of POSITION LOST.
+    for (var i = 0; i < 5; i++) {
+      await _pushBubble();
+      await Future<void>.delayed(const Duration(seconds: 1));
+      if (!mounted) return;
+    }
   }
 
   Future<void> _hideBubble() async {
@@ -1654,10 +1833,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       trainLabel: driver.trainNo.isEmpty ? unitId : driver.trainLabel,
       level: w == null
           ? null
-          : (w.level == AlertLevel.stop ? 'BRAKE NOW' : 'CAUTION'),
+          : switch (w.level) {
+              AlertLevel.stop => 'BRAKE NOW',
+              AlertLevel.caution => 'CAUTION',
+              _ => 'INFO',
+            },
       what: w?.hazard.objectType,
       distanceM: w?.distanceM,
-      gpsOk: pos != null && _gpsProblem == null,
+      gpsOk: _gpsOk,
       lat: pos?.latitude,
       lon: pos?.longitude,
       headingDeg: pos == null ? null : (usableHeading(pos.heading, pos.speed) ?? _lastHeading),
@@ -1665,15 +1848,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       fixAt: pos?.timestamp,
       ahead: ahead,
       queued: _pendingReports.count,
+      feedAt: _freshness.oldestFeedAt,
+      feedProblem: _hazardProblem,
+      night: nightMode.value,
     ).toJsonString());
   }
 
   Widget _topBar() {
+    final p = _p;
     final pos = _pos;
     final train = driver.trainNo.isEmpty ? unitId : '${driver.trainLabel}  ·  $unitId';
     final subtitle = simMode
         ? 'Simulated GPS'
-        : pos == null || _gpsProblem != null
+        : pos == null || _fixTrust(DateTime.now()) == FixTrust.lost
         ? '$train  ·  no GPS fix'
         : '$train  ·  GPS ±${pos.accuracy.toStringAsFixed(0)} m';
     return Padding(
@@ -1692,9 +1879,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               child: Container(
                 padding: const EdgeInsets.fromLTRB(5, 5, 14, 5),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: p.surface,
                   borderRadius: BorderRadius.circular(32),
-                  boxShadow: cardShadow,
+                  border: p.cardEdge,
+                  boxShadow: p.cardShadow,
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -1707,13 +1895,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         children: [
                           Text(
                             driver.driverName.isEmpty ? 'RailGuard' : driver.driverName,
-                            style: TS.title,
+                            style: p.title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
                           Text(
                             subtitle,
-                            style: TS.small,
+                            style: p.small,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -1746,6 +1934,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Widget _staleOfflineBanner() {
     final now = DateTime.now();
     if (!_freshness.isStale(now)) return const SizedBox.shrink();
+    final p = _p;
     final l10n = AppLocalizations.of(context)!;
     final text = l10n.bannerNoSignal(staleAgeText(_freshness.oldestFeedAge(now)));
     return Container(
@@ -1753,19 +1942,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: const Color(0xFFB45309),
+        color: p.offline,
         borderRadius: BorderRadius.circular(14),
-        boxShadow: cardShadow,
+        boxShadow: p.cardShadow,
       ),
       child: Row(
         children: [
-          const Icon(Icons.signal_wifi_off_rounded, color: Colors.white, size: 18),
+          Icon(Icons.signal_wifi_off_rounded, color: p.onStatus, size: 18),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
               text,
-              style: const TextStyle(
-                color: Colors.white,
+              style: TextStyle(
+                color: p.onStatus,
                 fontSize: 12.5,
                 fontWeight: FontWeight.w700,
                 fontFamilyFallback: scriptFontFallbacks,
@@ -1782,24 +1971,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Widget _pendingOverdueBanner() {
     final text = _pendingReports.overdueWarningText(DateTime.now());
     if (text == null) return const SizedBox.shrink();
+    final p = _p;
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: RG.brand,
+        color: p.brand,
         borderRadius: BorderRadius.circular(14),
-        boxShadow: cardShadow,
+        boxShadow: p.cardShadow,
       ),
       child: Row(
         children: [
-          const Icon(Icons.error_outline_rounded, color: Colors.white, size: 18),
+          Icon(Icons.error_outline_rounded, color: p.onDanger, size: 18),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
               text,
-              style: const TextStyle(
-                color: Colors.white,
+              style: TextStyle(
+                color: p.onDanger,
                 fontSize: 12.5,
                 fontWeight: FontWeight.w700,
               ),
@@ -1817,8 +2007,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final refused = _retracts.refusedList;
     if (refused.isEmpty) return const [];
     final l10n = AppLocalizations.of(context)!;
-    const style = TextStyle(
-      color: Colors.white,
+    final p = _p;
+    final style = TextStyle(
+      color: p.onDanger,
       fontSize: 12.5,
       fontWeight: FontWeight.w700,
       fontFamilyFallback: scriptFontFallbacks,
@@ -1836,13 +2027,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
-              color: RG.brand,
+              color: p.brand,
               borderRadius: BorderRadius.circular(14),
-              boxShadow: cardShadow,
+              boxShadow: p.cardShadow,
             ),
             child: Row(
               children: [
-                const Icon(Icons.report_rounded, color: Colors.white, size: 20),
+                Icon(Icons.report_rounded, color: p.onDanger, size: 20),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
@@ -1871,11 +2062,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Widget _pendingReportsChip() {
     if (!_pendingReports.hasPending) return const SizedBox.shrink();
     final l10n = AppLocalizations.of(context)!;
+    final p = _p;
     final label = _pendingReports.count == 1
         ? l10n.pendingWaitingSingle
         : l10n.pendingWaitingPlural(_pendingReports.count);
     return Material(
-      color: const Color(0xFFFEF3C7),
+      color: p.noticeBg,
       borderRadius: BorderRadius.circular(20),
       elevation: 0,
       child: InkWell(
@@ -1885,20 +2077,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: const Color(0xFFD97706), width: 1.2),
-            boxShadow: cardShadow,
+            border: Border.all(color: p.noticeBorder, width: 1.2),
+            boxShadow: p.cardShadow,
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.cloud_upload_outlined, size: 16, color: Color(0xFF92400E)),
+              Icon(Icons.cloud_upload_outlined, size: 16, color: p.noticeInk),
               const SizedBox(width: 6),
               Text(
                 label,
-                style: TS.label.copyWith(
+                style: p.label.copyWith(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
-                  color: const Color(0xFF92400E),
+                  color: p.noticeInk,
                 ),
               ),
             ],
@@ -1911,25 +2103,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// Small chip below the top bar showing how many other trains are on the line
   /// (or "Train feed offline" in amber if the Firestore stream fails).
   Widget _trainsChip() {
+    final p = _p;
     if (_trainProblem != null) {
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: BoxDecoration(
-          color: RG.warn,
+          color: p.warn,
           borderRadius: BorderRadius.circular(20),
-          boxShadow: cardShadow,
+          boxShadow: p.cardShadow,
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.cloud_off_rounded, size: 16, color: Colors.white),
+            Icon(Icons.cloud_off_rounded, size: 16, color: p.onWarn),
             const SizedBox(width: 6),
             Text(
               _trainProblem!,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
-                color: Colors.white,
+                color: p.onWarn,
               ),
             ),
           ],
@@ -1945,8 +2138,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final label = isConflict
         ? 'Approaching: ${urgentTrain.trainNo.isEmpty ? urgentTrain.unitId : urgentTrain.trainNo}'
         : (count == 1 ? '1 train on the line' : '$count trains on the line');
-    final chipColor = isConflict ? const Color(0xFF5E35B1) : RG.blue;
-    final chipBg = isConflict ? const Color(0xFFEDE7F6) : Colors.white;
+    final chipColor = isConflict ? (p.dark ? p.conflictIcon : p.conflict) : p.blue;
+    final chipBg = isConflict ? p.conflictBg : p.surface;
 
     return Material(
       color: chipBg,
@@ -1959,8 +2152,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(20),
-            boxShadow: cardShadow,
-            border: isConflict ? Border.all(color: const Color(0xFF7E57C2), width: 1.2) : null,
+            boxShadow: p.cardShadow,
+            border: isConflict ? Border.all(color: p.conflictBorder, width: 1.2) : p.cardEdge,
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -1969,10 +2162,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               const SizedBox(width: 6),
               Text(
                 label,
-                style: TS.label.copyWith(
+                style: p.label.copyWith(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
-                  color: isConflict ? const Color(0xFF311B92) : RG.text,
+                  color: isConflict ? p.conflictInk : p.text,
                 ),
               ),
             ],
@@ -1984,14 +2177,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// Quick report: one tap on a type goes straight to the severity choice.
   Widget _quickReportRail() {
+    final p = _p;
     final l10n = AppLocalizations.of(context)!;
     return Container(
       width: 74,
       padding: const EdgeInsets.symmetric(vertical: 10),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: p.surface,
         borderRadius: BorderRadius.circular(22),
-        boxShadow: cardShadow,
+        border: p.cardEdge,
+        boxShadow: p.cardShadow,
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -2003,10 +2198,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               child: Text(
                 l10n.btnReport,
                 maxLines: 1,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 9,
                   letterSpacing: 0.6,
-                  color: RG.textDim,
+                  color: p.textDim,
                   fontFamilyFallback: scriptFontFallbacks,
                 ),
               ),
@@ -2021,11 +2216,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 3),
                 child: Column(
                   children: [
-                    iconCircle(t.icon, t.colour, size: 40),
+                    iconCircle(t.icon, p.typeColour(t.id), size: 40),
                     const SizedBox(height: 4),
                     Text(
                       localizedHazardType(l10n, t.id),
-                      style: TS.label,
+                      style: p.label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -2039,19 +2234,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Widget _approachingTrainBanner(OtherTrain t, TrainConflictInfo c) {
+    final p = _p;
     return InkWell(
       onTap: () => _showTrain(t),
       borderRadius: BorderRadius.circular(16),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
-          color: const Color(0xFFEDE7F6),
+          color: p.conflictBg,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: const Color(0xFF7E57C2), width: 1.5),
+          border: Border.all(color: p.conflictBorder, width: 1.5),
         ),
         child: Row(
           children: [
-            const Icon(Icons.warning_amber_rounded, color: Color(0xFF512DA8), size: 22),
+            Icon(Icons.warning_amber_rounded, color: p.conflictIcon, size: 22),
             const SizedBox(width: 10),
             Expanded(
               child: Column(
@@ -2064,8 +2260,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         child: Text(
                           AppLocalizations.of(context)!.advisoryTrainConflict,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Color(0xFF311B92),
+                          style: TextStyle(
+                            color: p.conflictInk,
                             fontSize: 11,
                             fontWeight: FontWeight.w800,
                             letterSpacing: 0.5,
@@ -2076,8 +2272,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       const SizedBox(width: 6),
                       Text(
                         t.trainNo.isEmpty ? t.unitId : 'Train ${t.trainNo}',
-                        style: const TextStyle(
-                          color: Color(0xFF4527A0),
+                        style: TextStyle(
+                          color: p.conflictInk,
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
                         ),
@@ -2087,13 +2283,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF512DA8).withValues(alpha: 0.12),
+                            color: p.conflictIcon.withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(4),
                           ),
-                          child: const Text(
+                          child: Text(
                             'dir unknown',
                             style: TextStyle(
-                              color: Color(0xFF311B92),
+                              color: p.conflictInk,
                               fontSize: 9,
                               fontWeight: FontWeight.w700,
                             ),
@@ -2105,8 +2301,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   const SizedBox(height: 2),
                   Text(
                     '${formatDistance(c.alongTrackGapM ?? 0)} along line  ·  closing ${c.closingSpeedKmh ?? 0} km/h  ·  meet in ${c.timeToMeetText}',
-                    style: const TextStyle(
-                      color: Color(0xFF311B92),
+                    style: TextStyle(
+                      color: p.conflictInk,
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
                     ),
@@ -2114,15 +2310,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ],
               ),
             ),
-            const Icon(Icons.chevron_right_rounded, color: Color(0xFF512DA8), size: 20),
+            Icon(Icons.chevron_right_rounded, color: p.conflictIcon, size: 20),
           ],
         ),
       ),
     );
   }
 
-  /// Dark live-status pill on top of the status card, in one white panel.
+  /// Dark live-status pill on top of the status card, in one panel.
   Widget _statusPanel() {
+    final now = DateTime.now();
+    final pos = _pos;
     final urgentTrain = _mostUrgentApproachingTrain;
     TrainConflictInfo? conflict;
     if (urgentTrain != null) {
@@ -2133,9 +2331,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
       padding: const EdgeInsets.all(6),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: _p.surface,
         borderRadius: BorderRadius.circular(24),
-        boxShadow: cardShadow,
+        border: _p.cardEdge,
+        boxShadow: _p.cardShadow,
       ),
       child: Column(
         children: [
@@ -2145,22 +2344,33 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             _approachingTrainBanner(urgentTrain, conflict),
           ],
           const SizedBox(height: 6),
-          _statusCard(),
+          StatusCard(
+            warning: _warning,
+            line: _lineStatus(now),
+            nearby: _fresh().length,
+            gpsProblem: _gpsProblem,
+            position: pos == null ? null : (pos.latitude, pos.longitude),
+            now: now,
+            onTap: _showList,
+          ),
         ],
       ),
     );
   }
 
   Widget _livePill() {
+    final p = _p;
     final pos = _pos;
-    final ok = pos != null && _gpsProblem == null;
+    final trust = _fixTrust(DateTime.now());
     final (dot, label) = simMode
-        ? (RG.blue, 'Simulated GPS')
-        : ok
-        ? (RG.live, 'GPS live')
-        : (RG.warn, 'No GPS fix');
+        ? (p.blue, 'Simulated GPS')
+        : switch (trust) {
+            FixTrust.live => (p.live, 'GPS live'),
+            FixTrust.old => (p.warn, 'GPS position old'),
+            FixTrust.lost => (p.warn, 'No GPS fix'),
+          };
     var detail = '';
-    if (ok) {
+    if (pos != null && trust != FixTrust.lost) {
       final secs = DateTime.now().difference(pos.timestamp).inSeconds.clamp(0, 99999);
       detail =
           '±${pos.accuracy.toStringAsFixed(0)} m  ·  updated '
@@ -2168,7 +2378,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-      decoration: BoxDecoration(color: RG.pill, borderRadius: BorderRadius.circular(18)),
+      decoration: BoxDecoration(color: p.pill, borderRadius: BorderRadius.circular(18)),
       child: Row(
         children: [
           Container(
@@ -2183,7 +2393,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           const SizedBox(width: 10),
           Text(
             label,
-            style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600),
+            style: TextStyle(color: p.onPill, fontSize: 14, fontWeight: FontWeight.w600),
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -2191,201 +2401,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               detail,
               textAlign: TextAlign.right,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: Colors.white.withValues(alpha: 0.65), fontSize: 12),
+              style: TextStyle(color: p.onPill.withValues(alpha: 0.65), fontSize: 12),
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  /// Hazard status. Red at STOP, amber at CAUTION and when hazards cannot be
-  /// checked (no GPS, feed offline); white otherwise. Never "no hazards"
-  /// unless that was checked. Tap: the active-hazards list.
-  Widget _statusCard() {
-    final w = _warning;
-    final pos = _pos;
-    final n = _fresh().length;
-    var bg = Colors.white;
-    var fg = RG.text;
-    var dim = RG.textDim;
-    IconData icon;
-    Color iconColour;
-    String title, subtitle;
-    var tag = '';
-
-    final l10n = AppLocalizations.of(context)!;
-    if (w != null) {
-      final t = typeInfo(w.hazard.objectType);
-      final typeLabel = localizedHazardType(l10n, w.hazard.objectType);
-      final sevLabel = localizedSeverity(l10n, w.hazard);
-      icon = t.icon;
-      iconColour = levelColour(w.level);
-      if (w.onAnotherLine) {
-        title = '$typeLabel  ·  ${formatDistance(w.distanceM)}';
-        subtitle = '$sevLabel  ·  on another line';
-      } else if (w.alongTrack) {
-        title = '$typeLabel  ·  ${formatDistance(w.distanceM)} along the line';
-        subtitle = '$sevLabel  ·  ${w.headingKnown ? l10n.stopAhead : l10n.stopDirectionUnknown}';
-      } else {
-        title = '$typeLabel  ·  ${formatDistance(w.distanceM)}';
-        subtitle = '$sevLabel  ·  ${w.headingKnown ? l10n.stopAhead : l10n.stopDirectionUnknown}';
-      }
-      tag = localizedAlertLevel(l10n, w.level);
-      if (w.level == AlertLevel.stop || w.level == AlertLevel.caution) {
-        bg = iconColour;
-        fg = Colors.white;
-        dim = Colors.white.withValues(alpha: 0.85);
-      }
-    } else {
-      final now = DateTime.now();
-      final stale = _freshness.isStale(now);
-      final staleAge = stale ? _freshness.oldestFeedAge(now) : null;
-      final status = resolveNoHazardStatus(
-        feedIsStale: stale,
-        staleAge: staleAge,
-        hazardProblem: _hazardProblem,
-        hasGps: pos != null,
-        gpsProblem: _gpsProblem,
-        nearbyCount: n,
-      );
-      if (stale) {
-        title = l10n.statusCannotCheckNoSignal;
-        subtitle = staleAge != null
-            ? l10n.statusCachedDataOnly(staleAgeText(staleAge))
-            : status.subtitle;
-        tag = '';
-      } else if (!status.isAmberWarning) {
-        title = l10n.statusNoHazardsAhead;
-        subtitle = n == 0 ? l10n.statusLineClear3km : status.subtitle;
-        tag = l10n.statusClearTag;
-      } else {
-        title = status.title;
-        subtitle = status.subtitle;
-        tag = status.tag;
-      }
-      if (status.isAmberWarning) {
-        icon = stale
-            ? Icons.signal_wifi_off_rounded
-            : (_hazardProblem != null ? Icons.cloud_off_rounded : Icons.gps_off_rounded);
-        iconColour = RG.warn;
-        bg = RG.warn;
-        fg = Colors.white;
-        dim = Colors.white.withValues(alpha: 0.9);
-      } else {
-        icon = Icons.verified_user_rounded;
-        iconColour = RG.blue;
-      }
-    }
-    final filled = bg != Colors.white;
-    final now = DateTime.now();
-    final infoColour = filled ? Colors.white : RG.blue;
-
-    return Material(
-      color: bg,
-      borderRadius: BorderRadius.circular(18),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(18),
-        onTap: _showList,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(10, 12, 12, 10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  filled
-                      ? Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.22),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(icon, color: Colors.white, size: 22),
-                        )
-                      : iconCircle(icon, iconColour, size: 40),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: fg),
-                        ),
-                        Text(
-                          subtitle,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 13, color: dim),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (tag.isNotEmpty)
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: filled
-                            ? Colors.white.withValues(alpha: 0.22)
-                            : iconColour.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text(
-                        tag,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.5,
-                          color: filled ? Colors.white : iconColour,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Padding(
-                padding: const EdgeInsets.only(left: 52),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(Icons.calendar_today_rounded, size: 13, color: dim),
-                        const SizedBox(width: 5),
-                        Text(dayLabel(now), style: TextStyle(fontSize: 12, color: dim)),
-                        const SizedBox(width: 14),
-                        Icon(Icons.schedule_rounded, size: 14, color: dim),
-                        const SizedBox(width: 5),
-                        Text(hhmm(now), style: TextStyle(fontSize: 12, color: dim)),
-                      ],
-                    ),
-                    if (pos != null) ...[
-                      const SizedBox(height: 4),
-                      Row(
-                        children: [
-                          Icon(Icons.location_on_outlined, size: 14, color: infoColour),
-                          const SizedBox(width: 5),
-                          Flexible(
-                            child: Text(
-                              'Coordinates: ${pos.latitude.toStringAsFixed(5)} N, '
-                              '${pos.longitude.toStringAsFixed(5)} E',
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 12, color: infoColour),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }
@@ -2403,13 +2422,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 width: 40,
                 height: 40,
                 decoration: BoxDecoration(
-                  color: active ? RG.blue : RG.surfaceHigh,
+                  color: active ? _p.blue : _p.surfaceHigh,
                   shape: BoxShape.circle,
                 ),
-                child: Icon(icon, size: 21, color: active ? Colors.white : RG.text),
+                child: Icon(icon, size: 21, color: active ? _p.onBlue : _p.text),
               ),
               const SizedBox(height: 4),
-              Text(label, style: TS.label),
+              Text(label, style: _p.label),
             ],
           ),
         ),
@@ -2417,6 +2436,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// Follow, the red REPORT button raised in the middle, and Speed.
   Widget _bottomBar() {
+    final p = _p;
     final l10n = AppLocalizations.of(context)!;
     final pos = _pos;
     final speed = pos == null || pos.speed < 0 ? 'Speed' : '${(pos.speed * 3.6).round()} km/h';
@@ -2429,10 +2449,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           Positioned.fill(
             top: 18,
             child: Container(
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-                boxShadow: cardShadow,
+              decoration: BoxDecoration(
+                color: p.surface,
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+                border: p.cardEdge,
+                boxShadow: p.cardShadow,
               ),
               padding: const EdgeInsets.symmetric(horizontal: 18),
               child: Row(
@@ -2443,8 +2464,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     active: _follow,
                     onTap: () {
                       setState(() => _follow = !_follow);
-                      final p = _pos;
-                      if (_follow && p != null) _moveTo(LatLng(p.latitude, p.longitude));
+                      final here = _pos;
+                      if (_follow && here != null) _moveTo(LatLng(here.latitude, here.longitude));
                     },
                   ),
                   const Spacer(),
@@ -2462,26 +2483,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 width: 84,
                 height: 84,
                 decoration: BoxDecoration(
-                  color: RG.brand,
+                  color: p.brand,
                   shape: BoxShape.circle,
-                  border: Border.all(color: Colors.white, width: 5),
+                  border: Border.all(color: p.surface, width: 5),
                   boxShadow: [
                     BoxShadow(
-                      color: RG.brand.withValues(alpha: 0.35),
+                      color: p.brand.withValues(alpha: p.dark ? 0 : 0.35),
                       blurRadius: 16,
                       offset: const Offset(0, 6),
                     ),
                   ],
                 ),
                 child: _saving
-                    ? const Padding(
-                        padding: EdgeInsets.all(26),
-                        child: CircularProgressIndicator(strokeWidth: 3, color: Colors.white),
+                    ? Padding(
+                        padding: const EdgeInsets.all(26),
+                        child: CircularProgressIndicator(strokeWidth: 3, color: p.onDanger),
                       )
                     : Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const Icon(Icons.campaign_rounded, color: Colors.white, size: 28),
+                          Icon(Icons.campaign_rounded, color: p.onDanger, size: 28),
                           Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 6),
                             child: FittedBox(
@@ -2489,8 +2510,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                               child: Text(
                                 l10n.btnReport,
                                 maxLines: 1,
-                                style: const TextStyle(
-                                  color: Colors.white,
+                                style: TextStyle(
+                                  color: p.onDanger,
                                   fontSize: 10.5,
                                   fontWeight: FontWeight.w700,
                                   letterSpacing: 0.5,
