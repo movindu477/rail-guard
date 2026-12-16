@@ -117,6 +117,8 @@ flutter:
     - assets/train_icon.png      # train marker, nose up (tool/make_assets.py)
     - assets/sounds/             # beep.wav (CAUTION), alarm.wav (STOP)
     - assets/demo_route.json     # simulated drive for the demo build (tool/make_demo_route.py)
+    - assets/elephant_corridors.json # elephant corridors on the track, Karunasena et al. 2024 (lib/corridors.dart)
+    - assets/stations.json       # the corridors' stations, from OpenStreetMap (lib/corridors.dart)
 
 
   # To add assets to your application, add an assets section, like this:

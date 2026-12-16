@@ -84,13 +84,15 @@
       "name": "Aluth Oya – Kantale",
       "line": "Gal Oya–Trincomalee",
       "route_id": "r115",
-      "from": {"station": "Aluth Oya", "chainage_m": null, "basis": "not in stations.json: OpenStreetMap has no Aluth Oya station or halt"},
+      "from": {"station": null, "chainage_m": 52208.4, "basis": "11.4 km (the study's length) from Kantale toward Gal Oya along r115; not a station: Aluth Oya is not one"},
       "to": {"station": "Kantale", "chainage_m": 40808.4, "basis": "stations.json, on r115"},
       "length_km": 11.4,
       "collisions": {"share_of_line_pct": 71.4, "n": 10},
       "source": "Karunasena et al. 2024",
       "provisional": true,
-      "note": "Hotspot 5. Not watched until Aluth Oya has a position. When it has one, the corridor is lengthened to 11.4 km if the stations are closer than that."
+      "extent_inferred": true,
+      "note": "Hotspot 5. Defined like hotspot 4: anchored at a known station, Kantale, and run the study's 11.4 km back toward Gal Oya, so the far end is inferred from the study's length, not from a station.",
+      "aluth_oya": "Searched for 2026-12-16; do not search again. Aluth Oya is not a railway station: OpenStreetMap has no station or halt of that name, and it is a village on the Habarana–Trincomalee road (about 8°12′N 80°54′E, given only to the arcminute, so about 1 km uncertain). The station after Gal Oya Junction on the Trincomalee line is Agbopura. The study names a locality, so no position is taken from it."
     }
   ]
 }

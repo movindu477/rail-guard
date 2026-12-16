@@ -2,7 +2,7 @@
   "_comment": [
     "Station positions, kept apart from the track in railway_routes.json so it is always clear which positions came from where.",
     "Copied unchanged from OpenStreetMap station and halt nodes. Not surveyed; a node can sit anywhere on the platform. Each is placed on the track by snapping it to the nearest point of its route, done in test/corridors_test.dart.",
-    "Only the stations that elephant_corridors.json names are here. Aluth Oya is missing: OpenStreetMap has no station or halt of that name (checked 2026-12-16), so it is not here and its corridor end is null."
+    "Only the stations that elephant_corridors.json names are here. Aluth Oya is not here because it is not a station: OpenStreetMap has no station or halt of that name (checked 2026-12-16), and it is a village on the Habarana–Trincomalee road. Hotspot 5 is anchored at Kantale instead; see elephant_corridors.json."
   ],
   "source": {
     "name": "OpenStreetMap",

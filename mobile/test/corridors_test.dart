@@ -88,9 +88,10 @@ void main() {
       return p.chainageM;
     }
 
-    test('there are six hotspots, and only hotspot 4\'s extent is inferred', () {
+    test('there are six hotspots, and only hotspots 4 and 5 have inferred extents', () {
       expect(all, hasLength(6));
-      expect([for (final c in all) if (c.extentInferred) c.id], ['near-gal-oya-trincomalee-line']);
+      expect([for (final c in all) if (c.extentInferred) c.id],
+          ['near-gal-oya-trincomalee-line', 'aluth-oya-kantale']);
       expect(raw, contains('close to Gal Oya'));
     });
 
@@ -183,11 +184,30 @@ void main() {
       expect(c.from.chainageM, closeTo(routeEnd('r115') - 5200, 0.05));
     });
 
-    test('hotspot 5: Kantale placed, Aluth Oya not, so it is not watched yet', () {
+    test('hotspot 5: anchored at Kantale, 11.4 km back toward Gal Oya', () {
       final c = byId['aluth-oya-kantale']!;
-      expect(c.to.chainageM, closeTo(on('r115', 'Kantale'), 0.2));
-      expect(c.from.chainageM, isNull);
-      expect(c.range, isNull);
+      final kantale = on('r115', 'Kantale');
+      expect(c.to.station, 'Kantale');
+      expect(c.to.chainageM, closeTo(kantale, 0.2));
+      // Gal Oya is the end of r115, so toward it is up the chainage.
+      expect(routeEnd('r115'), greaterThan(kantale));
+      expect(c.from.chainageM, closeTo(kantale + 11400, 0.2));
+      expect(c.from.station, isNull, reason: 'the far end is the study\'s length, not a station');
+      expect(c.extentInferred, isTrue);
+      // Clear of hotspot 4, which runs from the junction.
+      expect(c.from.chainageM!, lessThan(byId['near-gal-oya-trincomalee-line']!.range!.$2));
+    });
+
+    test('Aluth Oya: recorded as searched for and not a station, so nobody repeats it', () {
+      final entry = (file['corridors'] as List).firstWhere((c) => c['id'] == 'aluth-oya-kantale') as Map;
+      final note = entry['aluth_oya'] as String;
+      expect(note, contains('not a railway station'));
+      expect(note, contains('do not search again'));
+      expect(note, contains('Agbopura'));
+      expect(stations, isNot(contains('Aluth Oya')));
+      for (final c in all) {
+        expect([c.from.station, c.to.station], isNot(contains('Aluth Oya')), reason: c.id);
+      }
     });
 
     test('every chainage is on its route, and an unknown one says why', () {
@@ -202,9 +222,14 @@ void main() {
       }
     });
 
-    test('watched: the four with both ends known; Galgamuwa and Aluth Oya wait for data', () {
-      expect([for (final c in CorridorTracker(all).watched) c.id],
-          ['palugaswewa-gal-oya', 'gal-oya-minneriya', 'welikanda', 'near-gal-oya-trincomalee-line']);
+    test('watched: all but Galgamuwa, whose extent is not known', () {
+      expect([for (final c in CorridorTracker(all).watched) c.id], [
+        'palugaswewa-gal-oya',
+        'gal-oya-minneriya',
+        'welikanda',
+        'near-gal-oya-trincomalee-line',
+        'aluth-oya-kantale',
+      ]);
     });
 
     test('Maho to Batticaloa on the real track: each corridor in turn', () {
@@ -234,6 +259,45 @@ void main() {
         'welikanda inside',
         'welikanda left',
       ]);
+    });
+
+    test('Trincomalee to Gal Oya on the real track: hotspot 5, then hotspot 4', () {
+      final t = CorridorTracker(all);
+      var now = _t0;
+      final seen = <String>[];
+      final notices = <String, double?>{};
+      // Fixes no more than 100 m apart, as a train gives them: the track's own
+      // points are up to 2.8 km apart here, which would skip "approaching".
+      final pts = network.routes['r115']!.points;
+      final fixes = <(double, double)>[(pts.first.lat, pts.first.lon)];
+      for (var i = 1; i < pts.length; i++) {
+        final a = pts[i - 1], b = pts[i];
+        final n = max(1, ((b.chainageM - a.chainageM) / 100).ceil());
+        for (var k = 1; k <= n; k++) {
+          fixes.add((a.lat + (b.lat - a.lat) * k / n, a.lon + (b.lon - a.lon) * k / n));
+        }
+      }
+      for (final (lat, lon) in fixes) {
+        now = now.add(const Duration(seconds: 3));
+        final changes = t.update(network.snap(lat, lon, gpsAccuracyM: 10), now);
+        seen.addAll([for (final c in changes) if (c.to != CorridorPhase.away) '${c.corridor.id} ${c.to.name}']);
+        final n = t.notice;
+        if (n != null && n.corridor.id == 'aluth-oya-kantale' && n.phase == CorridorPhase.inside) {
+          notices.putIfAbsent('first inside', () => n.metres);
+        }
+      }
+      expect(seen, [
+        'aluth-oya-kantale approaching',
+        'aluth-oya-kantale inside',
+        'aluth-oya-kantale left',
+        'near-gal-oya-trincomalee-line approaching',
+        'near-gal-oya-trincomalee-line inside',
+        // The junction is the one point the three lines share, as above.
+        'palugaswewa-gal-oya inside',
+        'gal-oya-minneriya inside',
+      ]);
+      // Entering at Kantale heading for Gal Oya: the whole 11.4 km is ahead.
+      expect(notices['first inside'], closeTo(11400, 300));
     });
   });
 

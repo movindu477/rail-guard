@@ -4,13 +4,47 @@
 /// Works on chainage (track.dart), so a corridor follows the line round its
 /// curves, and a road or another line nearby is never mistaken for it.
 ///
-/// Pure Dart and silent: it only says what changed. Showing it is for later.
-/// Tested in test/corridors_test.dart.
+/// Silent: it only says where the train is. lib/ui/corridor_band.dart shows
+/// it. Tested in test/corridors_test.dart (the maths) and
+/// test/corridor_assets_test.dart (that the app can read the data at all).
 library;
 
 import 'dart:convert';
 
+import 'package:flutter/services.dart' show AssetBundle, rootBundle;
+
 import 'track.dart';
+
+/// Registered in pubspec.yaml. Read through the asset bundle, as the app does;
+/// a file path works under `flutter test` and never on a phone.
+const corridorsAsset = 'assets/elephant_corridors.json';
+const stationsAsset = 'assets/stations.json';
+
+/// The corridors, as the app reads them.
+Future<List<ElephantCorridor>> loadCorridors({AssetBundle? bundle}) async =>
+    parseCorridors(await (bundle ?? rootBundle).loadString(corridorsAsset));
+
+/// The corridors' stations, as the app reads them.
+Future<List<CorridorStation>> loadStations({AssetBundle? bundle}) async =>
+    parseStations(await (bundle ?? rootBundle).loadString(stationsAsset));
+
+/// A station from assets/stations.json: an OpenStreetMap node, not surveyed.
+class CorridorStation {
+  final String name;
+  final double lat;
+  final double lon;
+  const CorridorStation(this.name, this.lat, this.lon);
+}
+
+/// Parses assets/stations.json.
+List<CorridorStation> parseStations(String json) => [
+      for (final s in (jsonDecode(json) as Map<String, dynamic>)['stations'] as List)
+        CorridorStation(
+          (s as Map<String, dynamic>)['name'] as String,
+          (s['lat'] as num).toDouble(),
+          (s['lon'] as num).toDouble(),
+        ),
+    ];
 
 /// One end of a corridor. [chainageM] is null when the station's place on the
 /// track is not known.
@@ -92,6 +126,19 @@ List<ElephantCorridor> parseCorridors(String json) => [
 
 enum CorridorPhase { away, approaching, inside, left }
 
+/// What the driver is told about one corridor: approaching it or inside it.
+class CorridorNotice {
+  final ElephantCorridor corridor;
+  final CorridorPhase phase; // approaching or inside, never another
+
+  /// Approaching: track distance to its near end. Inside: to the end the train
+  /// is heading for. Null inside while the direction is not yet known (the
+  /// first fix was already inside and the train has not moved 100 m since).
+  final double? metres;
+
+  const CorridorNotice(this.corridor, this.phase, this.metres);
+}
+
 class CorridorChange {
   final ElephantCorridor corridor;
   final CorridorPhase from;
@@ -133,6 +180,22 @@ class CorridorTracker {
   /// The corridors being watched: those with both ends known.
   Iterable<ElephantCorridor> get watched => _watches.map((w) => w.corridor);
 
+  /// The one corridor to show, or null. Inside one beats approaching one; of
+  /// two approached, the nearer. "Left" is not shown: leaving clears it.
+  CorridorNotice? get notice {
+    CorridorNotice? best;
+    for (final w in _watches) {
+      final n = w.notice;
+      if (n == null) continue;
+      if (best == null ||
+          (n.phase == CorridorPhase.inside && best.phase != CorridorPhase.inside) ||
+          (n.phase == best.phase && (n.metres ?? double.infinity) < (best.metres ?? double.infinity))) {
+        best = n;
+      }
+    }
+    return best;
+  }
+
   CorridorPhase phaseOf(String id) {
     for (final w in _watches) {
       if (w.corridor.id == id) return w.phase;
@@ -166,10 +229,46 @@ class _Watch {
   double _nearest = 0; // closest since the phase began
   double _farthest = 0; // farthest since it was last closest
   DateTime? _elsewhereSince;
+  double? _chainage; // at the last fix on this corridor's route
+  double? _anchor; // inside: where the train last proved its direction
+  int _heading = 0; // inside: +1 towards higher chainage, -1 lower, 0 unknown
 
   void _enter(CorridorPhase p, double distance) {
     phase = p;
     _nearest = _farthest = distance;
+    _anchor = null; // direction inside is worked out afresh
+    _heading = 0;
+  }
+
+  CorridorNotice? get notice {
+    switch (phase) {
+      case CorridorPhase.approaching:
+        return CorridorNotice(corridor, phase, _gap?.abs());
+      case CorridorPhase.inside:
+        final m = _chainage;
+        final (_, start, end) = _range;
+        final ahead = m == null || _heading == 0 ? null : (_heading > 0 ? end - m : m - start);
+        return CorridorNotice(corridor, phase, ahead == null ? null : (ahead < 0 ? 0 : ahead));
+      case CorridorPhase.away:
+      case CorridorPhase.left:
+        return null;
+    }
+  }
+
+  /// Inside: which way the train is going. Known on entry from the side it came
+  /// from; otherwise, or if it reverses, once it has moved [corridorTurnM].
+  void _followDirection(double m, double? lastGap) {
+    if (phase != CorridorPhase.inside) return;
+    if (_anchor == null) {
+      _anchor = m;
+      _heading = lastGap == null || lastGap == 0 ? 0 : (lastGap < 0 ? 1 : -1);
+      return;
+    }
+    final moved = m - _anchor!;
+    if (moved.abs() >= corridorTurnM) {
+      _heading = moved > 0 ? 1 : -1;
+      _anchor = m;
+    }
   }
 
   void update(TrackPosition position, DateTime now) {
@@ -188,12 +287,17 @@ class _Watch {
     _elsewhereSince = null;
 
     final m = here.chainageM;
+    _chainage = m;
     final gap = m < start ? m - start : (m > end ? m - end : 0.0);
     final distance = gap.abs();
     final last = _gap;
     _gap = gap;
     if (last == null) _nearest = _farthest = distance;
+    _phaseFrom(gap, distance, last);
+    _followDirection(m, last);
+  }
 
+  void _phaseFrom(double gap, double distance, double? last) {
     if (gap == 0) {
       if (phase != CorridorPhase.inside) _enter(CorridorPhase.inside, 0);
       return;
