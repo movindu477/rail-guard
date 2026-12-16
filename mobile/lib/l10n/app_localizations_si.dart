@@ -42,6 +42,9 @@ class AppLocalizationsSi extends AppLocalizations {
   String get severityNearHint => 'ප්‍රවේශමෙන් ගමන් කරන්න';
 
   @override
+  String get stopHeadline => 'නවත්වන්න';
+
+  @override
   String get stopLineBlocked => 'මාර්ගය අවහිරයි';
 
   @override
@@ -293,4 +296,29 @@ class AppLocalizationsSi extends AppLocalizations {
   String ttsFallbackNotice(String language) {
     return 'මෙම දුරකථනයේ $language හඬ අනතුරු ඇඟවීම් නොමැත. හඬ අනතුරු ඇඟවීම් ඉංග්‍රීසියෙන් ඇසෙනු ඇත.';
   }
+
+  @override
+  String corridorIn(String distance) {
+    return 'අලි ගමන් කලාපය $distance කින්';
+  }
+
+  @override
+  String corridorNext(String distance) {
+    return 'අලි ගමන් කලාපය — ඉදිරි $distance';
+  }
+
+  @override
+  String get corridorAhead => 'ඉදිරියෙන් අලි ගමන් කලාපයක්';
+
+  @override
+  String get corridorInside => 'අලි ගමන් කලාපයක් තුළ';
+
+  @override
+  String get corridorStarting => 'අලි ගමන් කලාපය ආරම්භ වේ';
+
+  @override
+  String get corridorEnding => 'අලි ගමන් කලාපය අවසන් වේ';
+
+  @override
+  String get corridorExtentEstimated => 'සීමාව ඇස්තමේන්තුගතයි';
 }

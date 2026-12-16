@@ -11,6 +11,10 @@
   "severityBlockedHint": "Train cannot pass",
   "severityNear": "Near the line",
   "severityNearHint": "Pass with caution",
+  "stopHeadline": "BRAKE NOW",
+  "@stopHeadline": {
+    "description": "Headline of the full-screen STOP alert at night, where the screen is dark with a red border instead of filled red, so the words must say it. Sinhala and Tamil use the alertStop word until a reviewed translation exists."
+  },
   "stopLineBlocked": "LINE BLOCKED",
   "stopNearLine": "NEAR THE LINE",
   "stopAlongLine": "ALONG THE LINE",
@@ -196,5 +200,39 @@
         "type": "String"
       }
     }
+  },
+  "corridorIn": "Elephant corridor in {distance}",
+  "@corridorIn": {
+    "description": "Elephant corridor band (lib/ui/corridor_band.dart). Silent and informative: it says where the corridor is, never what to do; no speed advice. The Sinhala and Tamil were written without a native-speaker review and must be checked before drivers rely on them.",
+    "placeholders": {
+      "distance": {
+        "type": "String",
+        "example": "4 km"
+      }
+    }
+  },
+  "corridorNext": "Elephant corridor — next {distance}",
+  "@corridorNext": {
+    "description": "Inside a corridor: how much of it lies ahead.",
+    "placeholders": {
+      "distance": {
+        "type": "String",
+        "example": "4 km"
+      }
+    }
+  },
+  "corridorAhead": "Elephant corridor ahead",
+  "@corridorAhead": {
+    "description": "Approaching, with no live position to give a distance from."
+  },
+  "corridorInside": "In an elephant corridor",
+  "@corridorInside": {
+    "description": "Inside, direction or live position not known, so no distance."
+  },
+  "corridorStarting": "Elephant corridor starting",
+  "corridorEnding": "Elephant corridor ending",
+  "corridorExtentEstimated": "extent estimated",
+  "@corridorExtentEstimated": {
+    "description": "After the source, for a corridor whose length on the track is inferred from the study rather than from stations."
   }
 }

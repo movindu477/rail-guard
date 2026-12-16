@@ -42,6 +42,9 @@ class AppLocalizationsTa extends AppLocalizations {
   String get severityNearHint => 'கவனமாக செல்லவும்';
 
   @override
+  String get stopHeadline => 'நிறுத்து';
+
+  @override
   String get stopLineBlocked => 'பாதை தடைப்பட்டுள்ளது';
 
   @override
@@ -294,4 +297,29 @@ class AppLocalizationsTa extends AppLocalizations {
   String ttsFallbackNotice(String language) {
     return 'இந்த தொலைபேசியில் $language குரல் எச்சரிக்கைகள் இல்லை. குரல் எச்சரிக்கைகள் ஆங்கிலத்தில் ஒலிக்கும்.';
   }
+
+  @override
+  String corridorIn(String distance) {
+    return '$distance தொலைவில் யானை வழித்தடம்';
+  }
+
+  @override
+  String corridorNext(String distance) {
+    return 'யானை வழித்தடம் — அடுத்த $distance';
+  }
+
+  @override
+  String get corridorAhead => 'முன்னால் யானை வழித்தடம்';
+
+  @override
+  String get corridorInside => 'யானை வழித்தடத்தினுள்';
+
+  @override
+  String get corridorStarting => 'யானை வழித்தடம் தொடங்குகிறது';
+
+  @override
+  String get corridorEnding => 'யானை வழித்தடம் முடிகிறது';
+
+  @override
+  String get corridorExtentEstimated => 'எல்லை மதிப்பிடப்பட்டது';
 }

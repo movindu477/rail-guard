@@ -11,6 +11,7 @@
   "severityBlockedHint": "දුම්රියට ගමන් කළ නොහැක",
   "severityNear": "මාර්ගය අසල",
   "severityNearHint": "ප්‍රවේශමෙන් ගමන් කරන්න",
+  "stopHeadline": "නවත්වන්න",
   "stopLineBlocked": "මාර්ගය අවහිරයි",
   "stopNearLine": "මාර්ගය අසල",
   "stopAlongLine": "දුම්රිය මාර්ගය දිගේ",
@@ -82,5 +83,12 @@
   "ttsCautionAhead": "අවවාදයයි. ඉදිරියෙන් {type}.",
   "ttsMetres": "මීටර් {count}ක්",
   "ttsKilometres": "කිලෝමීටර් {km}ක්",
-  "ttsFallbackNotice": "මෙම දුරකථනයේ {language} හඬ අනතුරු ඇඟවීම් නොමැත. හඬ අනතුරු ඇඟවීම් ඉංග්‍රීසියෙන් ඇසෙනු ඇත."
+  "ttsFallbackNotice": "මෙම දුරකථනයේ {language} හඬ අනතුරු ඇඟවීම් නොමැත. හඬ අනතුරු ඇඟවීම් ඉංග්‍රීසියෙන් ඇසෙනු ඇත.",
+  "corridorIn": "අලි ගමන් කලාපය {distance} කින්",
+  "corridorNext": "අලි ගමන් කලාපය — ඉදිරි {distance}",
+  "corridorAhead": "ඉදිරියෙන් අලි ගමන් කලාපයක්",
+  "corridorInside": "අලි ගමන් කලාපයක් තුළ",
+  "corridorStarting": "අලි ගමන් කලාපය ආරම්භ වේ",
+  "corridorEnding": "අලි ගමන් කලාපය අවසන් වේ",
+  "corridorExtentEstimated": "සීමාව ඇස්තමේන්තුගතයි"
 }

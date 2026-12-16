@@ -22,6 +22,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'account.dart';
 import 'alarm.dart';
 import 'bubble.dart';
+import 'corridors.dart';
 import 'driver.dart';
 import 'duty.dart';
 import 'l10n/app_localizations.dart';
@@ -35,6 +36,7 @@ import 'sim.dart';
 import 'speech.dart';
 import 'trains.dart';
 import 'ui/login.dart';
+import 'ui/corridor_band.dart';
 import 'ui/markers.dart';
 import 'ui/palette.dart';
 import 'ui/register.dart';
@@ -235,6 +237,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Palette? _mapPalette; // what _rail and the pins were last drawn in
   RailNetwork? _railNetwork;
   TrackPosition? _prevTrackPos;
+  CorridorTracker? _corridors; // elephant corridors; null until loaded
   TravelDirection _travelDir = TravelDirection.unknown;
   bool _follow = true; // keep the train in view
   bool _centred = false; // camera moved to the first fix yet
@@ -277,6 +280,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _loadRetracts();
     _startTrains();
     _loadMap();
+    _loadCorridors();
     if (simMode) {
       _startSim();
     } else {
@@ -873,6 +877,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final net = _railNetwork;
     if (net != null && pos != null) {
       final curPos = net.snap(pos.latitude, pos.longitude, gpsAccuracyM: pos.accuracy);
+      // Silent: only what the band shows changes. Null (off every track) keeps
+      // each phase, as losing the track inside a corridor is not leaving it.
+      _corridors?.update(curPos, now);
       if (curPos != null) {
         if (_prevTrackPos != null && _prevTrackPos!.routeId == curPos.routeId) {
           final diff = curPos.chainageM - _prevTrackPos!.chainageM;
@@ -1311,6 +1318,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _railLines = lines;
       _rail = _railPolylines(_p);
     });
+  }
+
+  /// Elephant corridors, read through the asset bundle like the map. Shown
+  /// silently in the status area (ui/corridor_band.dart).
+  Future<void> _loadCorridors() async {
+    final corridors = await loadCorridors();
+    if (!mounted) return;
+    setState(() => _corridors = CorridorTracker(corridors));
   }
 
   Set<Polyline> _railPolylines(Palette p) => {
@@ -2357,6 +2372,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             now: now,
             onTap: _showList,
           ),
+          // Under the card, never in place of it; gone while BRAKE NOW shows.
+          if (corridorNoticeToShow(_corridors?.notice, _warning?.level) case final notice?) ...[
+            const SizedBox(height: 6),
+            CorridorBand(notice: notice, positionLive: _fixTrust(now) == FixTrust.live),
+          ],
         ],
       ),
     );

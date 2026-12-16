@@ -156,6 +156,10 @@ class BubbleHazard {
       );
 }
 
+/// Hazards only. Elephant corridors are left out on purpose, not forgotten: the
+/// bubble says one thing, whether there is something on the line, and a
+/// corridor would sit in it for kilometres as a second kind of message. They
+/// are shown in the app's status area instead (lib/ui/corridor_band.dart).
 class BubbleData {
   const BubbleData({
     this.trainLabel = '',

@@ -42,6 +42,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get severityNearHint => 'Pass with caution';
 
   @override
+  String get stopHeadline => 'BRAKE NOW';
+
+  @override
   String get stopLineBlocked => 'LINE BLOCKED';
 
   @override
@@ -293,4 +296,29 @@ class AppLocalizationsEn extends AppLocalizations {
   String ttsFallbackNotice(String language) {
     return 'Voice warnings in $language are not available on this phone. Spoken warnings will use English.';
   }
+
+  @override
+  String corridorIn(String distance) {
+    return 'Elephant corridor in $distance';
+  }
+
+  @override
+  String corridorNext(String distance) {
+    return 'Elephant corridor — next $distance';
+  }
+
+  @override
+  String get corridorAhead => 'Elephant corridor ahead';
+
+  @override
+  String get corridorInside => 'In an elephant corridor';
+
+  @override
+  String get corridorStarting => 'Elephant corridor starting';
+
+  @override
+  String get corridorEnding => 'Elephant corridor ending';
+
+  @override
+  String get corridorExtentEstimated => 'extent estimated';
 }

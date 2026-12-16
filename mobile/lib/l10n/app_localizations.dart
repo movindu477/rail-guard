@@ -166,6 +166,12 @@ abstract class AppLocalizations {
   /// **'Pass with caution'**
   String get severityNearHint;
 
+  /// Headline of the full-screen STOP alert at night, where the screen is dark with a red border instead of filled red, so the words must say it. Sinhala and Tamil use the alertStop word until a reviewed translation exists.
+  ///
+  /// In en, this message translates to:
+  /// **'BRAKE NOW'**
+  String get stopHeadline;
+
   /// No description provided for @stopLineBlocked.
   ///
   /// In en, this message translates to:
@@ -597,6 +603,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Voice warnings in {language} are not available on this phone. Spoken warnings will use English.'**
   String ttsFallbackNotice(String language);
+
+  /// Elephant corridor band (lib/ui/corridor_band.dart). Silent and informative: it says where the corridor is, never what to do; no speed advice. The Sinhala and Tamil were written without a native-speaker review and must be checked before drivers rely on them.
+  ///
+  /// In en, this message translates to:
+  /// **'Elephant corridor in {distance}'**
+  String corridorIn(String distance);
+
+  /// Inside a corridor: how much of it lies ahead.
+  ///
+  /// In en, this message translates to:
+  /// **'Elephant corridor — next {distance}'**
+  String corridorNext(String distance);
+
+  /// Approaching, with no live position to give a distance from.
+  ///
+  /// In en, this message translates to:
+  /// **'Elephant corridor ahead'**
+  String get corridorAhead;
+
+  /// Inside, direction or live position not known, so no distance.
+  ///
+  /// In en, this message translates to:
+  /// **'In an elephant corridor'**
+  String get corridorInside;
+
+  /// No description provided for @corridorStarting.
+  ///
+  /// In en, this message translates to:
+  /// **'Elephant corridor starting'**
+  String get corridorStarting;
+
+  /// No description provided for @corridorEnding.
+  ///
+  /// In en, this message translates to:
+  /// **'Elephant corridor ending'**
+  String get corridorEnding;
+
+  /// After the source, for a corridor whose length on the track is inferred from the study rather than from stations.
+  ///
+  /// In en, this message translates to:
+  /// **'extent estimated'**
+  String get corridorExtentEstimated;
 }
 
 class _AppLocalizationsDelegate

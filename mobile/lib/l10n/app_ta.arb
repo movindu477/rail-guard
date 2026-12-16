@@ -11,6 +11,7 @@
   "severityBlockedHint": "ரயில் செல்ல முடியாது",
   "severityNear": "பாதைக்கு அருகில்",
   "severityNearHint": "கவனமாக செல்லவும்",
+  "stopHeadline": "நிறுத்து",
   "stopLineBlocked": "பாதை தடைப்பட்டுள்ளது",
   "stopNearLine": "பாதைக்கு அருகில்",
   "stopAlongLine": "ரயில் பாதை வழியே",
@@ -82,5 +83,12 @@
   "ttsCautionAhead": "எச்சரிக்கை. முன்னால் {type}.",
   "ttsMetres": "{count} மீட்டர்",
   "ttsKilometres": "{km} கிலோமீட்டர்",
-  "ttsFallbackNotice": "இந்த தொலைபேசியில் {language} குரல் எச்சரிக்கைகள் இல்லை. குரல் எச்சரிக்கைகள் ஆங்கிலத்தில் ஒலிக்கும்."
+  "ttsFallbackNotice": "இந்த தொலைபேசியில் {language} குரல் எச்சரிக்கைகள் இல்லை. குரல் எச்சரிக்கைகள் ஆங்கிலத்தில் ஒலிக்கும்.",
+  "corridorIn": "{distance} தொலைவில் யானை வழித்தடம்",
+  "corridorNext": "யானை வழித்தடம் — அடுத்த {distance}",
+  "corridorAhead": "முன்னால் யானை வழித்தடம்",
+  "corridorInside": "யானை வழித்தடத்தினுள்",
+  "corridorStarting": "யானை வழித்தடம் தொடங்குகிறது",
+  "corridorEnding": "யானை வழித்தடம் முடிகிறது",
+  "corridorExtentEstimated": "எல்லை மதிப்பிடப்பட்டது"
 }
