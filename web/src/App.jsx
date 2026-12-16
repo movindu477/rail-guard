@@ -6,6 +6,7 @@ import HazardList from './components/HazardList.jsx'
 import LiveView from './components/LiveView.jsx'
 import SetupPanel from './components/SetupPanel.jsx'
 import StatusBoard from './components/StatusBoard.jsx'
+import PublishBanner from './components/PublishBanner.jsx'
 import StatusPanel from './components/StatusPanel.jsx'
 import TrainList from './components/TrainList.jsx'
 
@@ -112,6 +113,14 @@ export default function App() {
   return (
     <main className={`app mode-${mode}`}>
       <StatusBoard status={status} backendError={backendError} />
+      <PublishBanner
+        publishing={!!status.publishing}
+        refusal={status.publisher_refusal}
+        signedIn={!!user}
+        trains={trains}
+        unitId={ownUnitId}
+        nowMs={nowMs}
+      />
       <div className="workspace">
         {isLive ? <LiveView runId={runId} /> : <SetupPanel status={status} backendError={backendError} onStart={handleStart} />}
         <aside className="rail">

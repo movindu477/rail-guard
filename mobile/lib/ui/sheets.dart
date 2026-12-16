@@ -979,7 +979,7 @@ Future<void> showTrainDetail(
                 _fact(
                   p,
                   Icons.schedule_rounded,
-                  '${trainUpdatedAgo(train.lastSeen, now)}${live ? '' : '  ·  stale'}',
+                  '${train.updatedAgo(now)}${live ? '' : '  ·  stale'}',
                   colour: live ? p.text : p.textDim,
                 ),
                 _fact(p, Icons.straighten_rounded, distText),
@@ -1123,7 +1123,7 @@ Future<OtherTrain?> showTrainList(
                                 ),
                               Text(driverLabel, style: p.small),
                               Text(
-                                '${trainUpdatedAgo(t.lastSeen, now)}${live ? '' : '  ·  stale'}',
+                                '${t.updatedAgo(now)}${live ? '' : '  ·  stale'}',
                                 style: p.small,
                               ),
                             ],

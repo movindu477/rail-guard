@@ -18,9 +18,13 @@ Rules:
   - The hazard is placed distance_m ahead of the train along its heading.
     Heading unknown (train standing or slow) or distance unknown: at the train.
   - A train position older than `max_position_age_s` (2 min: phone offline or
-    app closed) is not used: nothing is published and the reason is printed.
-    The driver is still warned on the laptop; only the report to other trains
-    is skipped, rather than placing a hazard at a wrong location.
+    app closed), or of unknown age (an older app build that sends no
+    fix_age_ms), is not used: nothing is published, rather than placing a
+    hazard at a wrong location. The driver is still warned on the laptop; only
+    the report to other trains is skipped.
+  - Every refusal is loud: printed whatever `verbose` says, and kept in
+    `refusal` for the dashboard, which shows "NOT PUBLISHING" and the reason.
+    A refusal that looks like normal operation is the fault this rules out.
 
 firebase-admin is imported only when publishing starts, so the rest of
 railguard does not need it (pip install firebase-admin, or pip install -e .[alerts]).
@@ -61,6 +65,17 @@ def destination(lat, lon, bearing_deg, distance_m):
     l2 = l1 + math.atan2(math.sin(b) * math.sin(d) * math.cos(p1),
                          math.cos(d) - math.sin(p1) * math.sin(p2))
     return math.degrees(p2), (math.degrees(l2) + 540) % 360 - 180
+
+
+def position_age_s(pos, now):
+    """How old the phone's position is: the upload's age by server time plus
+    fix_age_ms, how old the fix already was when the phone sent it (a duration,
+    so neither clock is trusted). None when fix_age_ms is missing or not a
+    non-negative number (an older app build): the age is unknown."""
+    fix_age = pos.get("fix_age_ms")
+    if not isinstance(fix_age, (int, float)) or isinstance(fix_age, bool) or fix_age < 0:
+        return None
+    return (now - pos["timestamp"]).total_seconds() + fix_age / 1000.0
 
 
 def hazard_record(position, detection, unit_id, position_age_s, timestamp):
@@ -141,6 +156,9 @@ class HazardPublisher:
         self.limiter = RateLimiter(min_interval_s)
         self.verbose = verbose
         self.published = []       # ids of hazards written, for reporting
+        # Why the last hazard was not published, for the dashboard; None once
+        # one is published. {"reason": str, "at": epoch seconds}
+        self.refusal = None
         self._threads = []
         if db is None:
             import firebase_admin
@@ -156,6 +174,11 @@ class HazardPublisher:
     def _log(self, msg):
         if self.verbose:
             print(f"[publisher {self.unit_id}] {msg}")
+
+    def _refuse(self, reason):
+        """Not published: say so, always, and keep the reason for the dashboard."""
+        self.refusal = {"reason": reason, "at": time.time()}
+        print(f"[publisher {self.unit_id}] NOT PUBLISHING: {reason}")
 
     def on_frame(self, result):
         """Call once per processed frame. On BRAKE NOW (and not rate limited)
@@ -174,25 +197,31 @@ class HazardPublisher:
         try:
             snap = self.db.collection("train_position").document(self.unit_id).get()
             if not snap.exists:
-                self._log("no train_position for this unit: is the phone app running? Not published.")
+                self._refuse(f"no position from {self.unit_id}: is the phone app running?")
                 return
             pos = snap.to_dict()
             ts = pos.get("timestamp")
             if ts is None or pos.get("latitude") is None:
-                self._log("train_position has no time or position yet. Not published.")
+                self._refuse(f"position from {self.unit_id} has no time or place yet")
                 return
-            age = (datetime.now(timezone.utc) - ts).total_seconds()
+            age = position_age_s(pos, datetime.now(timezone.utc))
+            if age is None:
+                self._refuse(f"position age unknown from {self.unit_id} "
+                             "(no fix_age_ms: the phone app needs updating)")
+                return
             if age > self.max_position_age_s:
-                self._log(f"train position is {age:.0f} s old (phone offline?). Not published.")
+                self._refuse(f"position {age:.0f} s old from {self.unit_id} "
+                             f"(limit {self.max_position_age_s:.0f} s: phone offline?)")
                 return
             record = hazard_record(pos, threat, self.unit_id, age, self._server_time)
             _, ref = self.db.collection("hazards").add(record)
             self.published.append(ref.id)
+            self.refusal = None
             dist = "unknown distance" if threat.distance_m is None else f"{threat.distance_m:.0f} m"
             self._log(f"hazard {ref.id}: {threat.cls_name} at {dist}, "
                       f"{record['latitude']:.5f}, {record['longitude']:.5f} ({record['placed']})")
         except Exception as e:   # never take the detection loop down
-            self._log(f"publish failed: {e}")
+            self._refuse(f"publish failed: {e}")
 
     def close(self, timeout=15.0):
         """Wait for uploads still in flight (call before the program exits)."""

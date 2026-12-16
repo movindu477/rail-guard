@@ -27,6 +27,7 @@ OtherTrain _train({
   double? heading = 180,
   double? speedMps = 12.5,
   DateTime? lastSeen,
+  Duration? fixAge = Duration.zero, // this build sends fix_age_ms
 }) => OtherTrain(
   unitId: unitId,
   trainNo: trainNo,
@@ -37,6 +38,7 @@ OtherTrain _train({
   heading: heading,
   speedMps: speedMps,
   lastSeen: lastSeen,
+  fixAge: fixAge,
 );
 
 RailNetwork _loadNetwork() {
@@ -48,6 +50,56 @@ RailNetwork _loadNetwork() {
 }
 
 void main() {
+  group('position age: server age plus fix_age_ms', () {
+    const s = Duration(seconds: 1);
+
+    test('a 40 s-old fix uploaded 30 s ago is 70 s old: stale, not live', () {
+      final t = _train(lastSeen: _t0.subtract(s * 30), fixAge: s * 40);
+      expect(trainPositionAge(t.lastSeen, _t0, fixAge: t.fixAge), s * 70);
+      expect(t.freshness(_t0), TrainFreshness.stale);
+      expect(t.updatedAgo(_t0), 'position 1 min old');
+    });
+
+    test('the fix age alone can make a just-uploaded train stale', () {
+      final t = _train(lastSeen: _t0, fixAge: s * 61);
+      expect(t.freshness(_t0), TrainFreshness.stale);
+    });
+
+    test('and drop it once the sum passes 5 minutes', () {
+      final t = _train(lastSeen: _t0.subtract(const Duration(minutes: 4)), fixAge: const Duration(minutes: 2));
+      expect(t.freshness(_t0), TrainFreshness.dropped);
+    });
+
+    test('a fresh fix sent 10 s ago is live, and says how old it is', () {
+      final t = _train(lastSeen: _t0.subtract(s * 10), fixAge: s * 2);
+      expect(t.freshness(_t0), TrainFreshness.live);
+      expect(t.updatedAgo(_t0), 'position 12 s old');
+    });
+
+    test('no fix_age_ms (older build): age unknown, shown stale, never live', () {
+      final t = _train(lastSeen: _t0.subtract(s * 5), fixAge: null);
+      expect(trainPositionAge(t.lastSeen, _t0, fixAge: null), isNull);
+      expect(t.freshness(_t0), TrainFreshness.stale);
+      expect(t.isLive(_t0), isFalse);
+      expect(t.updatedAgo(_t0), 'updated 5 s ago, position age unknown');
+    });
+
+    test('no fix_age_ms is still dropped once the upload itself is over 5 minutes old', () {
+      final t = _train(lastSeen: _t0.subtract(const Duration(minutes: 6)), fixAge: null);
+      expect(t.freshness(_t0), TrainFreshness.dropped);
+    });
+
+    test('fromMap reads fix_age_ms; missing, negative or not a number is unknown', () {
+      final base = {'latitude': _maradanaLat, 'longitude': _maradanaLon};
+      expect(OtherTrain.fromMap('u', {...base, 'fix_age_ms': 2500})!.fixAge,
+          const Duration(milliseconds: 2500));
+      for (final bad in [null, -1, 'x']) {
+        expect(OtherTrain.fromMap('u', {...base, 'fix_age_ms': bad})!.fixAge, isNull, reason: '$bad');
+      }
+      expect(OtherTrain.fromMap('u', base)!.fixAge, isNull);
+    });
+  });
+
   group('freshness', () {
     test('30 s-old train is live', () {
       final t = _train(lastSeen: _t0.subtract(const Duration(seconds: 30)));

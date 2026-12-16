@@ -443,13 +443,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// laptop to place the hazards its camera finds and for other trains to see
   /// on the map. Gated by [_uploadGate] (> 10 m moved or 30 s elapsed) on a
   /// 5-second moving cadence so standing trains do not exhaust the Firestore
-  /// write quota.
+  /// write quota. Nothing is sent once the fix is lost (line_status.dart).
   void _uploadPosition() {
     final pos = _pos;
     if (pos == null) return; // no fix: send nothing rather than a stale or wrong position
     if (simMode) return; // never let the laptop place hazards from simulated positions
     final now = DateTime.now();
-    if (!_uploadGate.tryUpload(lat: pos.latitude, lon: pos.longitude, now: now)) return;
+    // A lost fix is not sent: it would arrive with a fresh server timestamp.
+    // Nor is anything sent offline: Firestore would queue it and deliver it
+    // late, looking current. Hazard reports still queue (see _report).
+    if (!_uploadGate.tryUpload(
+      lat: pos.latitude,
+      lon: pos.longitude,
+      now: now,
+      fixAt: pos.timestamp,
+      gpsOk: _gpsOk,
+      offline: _freshness.isStale(now),
+    )) {
+      return;
+    }
     FirebaseFirestore.instance
         .collection('train_position')
         .doc(unitId)
@@ -463,9 +475,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           'heading': usableHeading(pos.heading, pos.speed), // null = unknown (standing / slow)
           'speed_mps': pos.speed >= 0 ? pos.speed : 0.0,
           'accuracy_m': pos.accuracy,
-          // Server time, so the laptop can tell how old the position is without
-          // depending on the phone's clock.
+          // Server time, so the laptop can tell how old the upload is without
+          // depending on the phone's clock, plus how old the fix already was
+          // (a duration, so the phone's clock does not matter either).
           'timestamp': FieldValue.serverTimestamp(),
+          'fix_age_ms': fixAgeMs(now: now, fixAt: pos.timestamp),
         })
         .catchError((Object e) => debugPrint('train_position upload failed: $e'));
   }

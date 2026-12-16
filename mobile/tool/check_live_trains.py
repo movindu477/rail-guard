@@ -52,8 +52,15 @@ def show(db):
             if ts.tzinfo is None:
                 ts = ts.replace(tzinfo=dt.timezone.utc)
             age = (now - ts).total_seconds()
+        fix_age = v.get("fix_age_ms")
+        fix_known = isinstance(fix_age, (int, float)) and not isinstance(fix_age, bool) and fix_age >= 0
+        if age is not None and fix_known:
+            age += fix_age / 1000.0   # same rule as the app: server age + fix_age_ms
         if age is None:
             state = "NO TIMESTAMP"
+        elif not fix_known:
+            # Older app build: the position's own age is unknown, never live.
+            state = "DROPPED (upload older than 5 min)" if age >= DROP_S else "stale (no fix_age_ms, age unknown)"
         elif age < LIVE_S:
             state = "live"
         elif age < DROP_S:

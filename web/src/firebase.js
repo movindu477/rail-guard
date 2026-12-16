@@ -1,6 +1,7 @@
 import { initializeApp } from '@firebase/app'
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from '@firebase/auth'
 import { collection, getFirestore, onSnapshot } from '@firebase/firestore'
+import { readFixAgeMs } from './trainAge.js'
 
 // Web app registered in Firebase project railguard-alerts (separate from Android config).
 const firebaseConfig = {
@@ -43,6 +44,7 @@ export function subscribeTrains(onData, onError) {
           lat: typeof d.latitude === 'number' ? d.latitude : null,
           lon: typeof d.longitude === 'number' ? d.longitude : null,
           tsMs: toMs(d.timestamp),
+          fixAgeMs: readFixAgeMs(d), // null: sent by an older app build, age unknown
         }
       })
       onData(list)

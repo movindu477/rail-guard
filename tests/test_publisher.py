@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 from railguard.alerts.publisher import (HazardPublisher, RateLimiter, destination,
-                                        hazard_record, object_type)
+                                        hazard_record, object_type, position_age_s)
 from railguard.core.alerts import BRAKE_NOW, CAUTION
 from railguard.results import Detection
 
@@ -52,9 +52,12 @@ class FakeDB:
         return Col()
 
 
-def position(age_s=3.0, heading=90.0):
-    return {"unit_id": "unit-01", "latitude": FORT[0], "longitude": FORT[1], "heading": heading,
-            "timestamp": datetime.now(timezone.utc) - timedelta(seconds=age_s)}
+def position(age_s=3.0, heading=90.0, fix_age_ms=0):
+    p = {"unit_id": "unit-01", "latitude": FORT[0], "longitude": FORT[1], "heading": heading,
+         "timestamp": datetime.now(timezone.utc) - timedelta(seconds=age_s)}
+    if fix_age_ms is not None:
+        p["fix_age_ms"] = fix_age_ms
+    return p
 
 
 def publish(db, *frames):
@@ -157,6 +160,62 @@ def test_stale_position_is_not_used():
     db = FakeDB(position(age_s=300))
     publish(db, frame())
     assert db.added == []
+
+
+def test_fix_age_counts_toward_the_position_age():
+    # Uploaded 100 s ago, of a fix already 30 s old: 130 s, past the 2 min limit.
+    db = FakeDB(position(age_s=100, fix_age_ms=30_000))
+    publish(db, frame())
+    assert db.added == []
+
+
+def test_fix_age_is_in_the_recorded_position_age():
+    db = FakeDB(position(age_s=3, fix_age_ms=40_000))
+    publish(db, frame())
+    (_, rec), = db.added
+    assert 42.5 < rec["position_age_s"] < 44.0
+
+
+def test_unknown_age_is_refused_and_says_so(capsys):
+    db = FakeDB(position(age_s=3, fix_age_ms=None))   # an older app build
+    p, _ = publish(db, frame())
+    assert db.added == []
+    assert "position age unknown from unit-01" in p.refusal["reason"]
+    # Loud even with verbose=False: a refusal must never look like normal operation.
+    assert "NOT PUBLISHING: position age unknown from unit-01" in capsys.readouterr().out
+
+
+def test_every_refusal_is_kept_for_the_dashboard():
+    for db, words in [(FakeDB(None), "no position from unit-01"),
+                      (FakeDB(position(age_s=300)), "position 300 s old from unit-01")]:
+        p, _ = publish(db, frame())
+        assert words in p.refusal["reason"]
+
+
+def test_a_published_hazard_clears_the_refusal():
+    db = FakeDB(position(age_s=3, fix_age_ms=None))
+    p = HazardPublisher("unit-01", db=db, verbose=False, min_interval_s=0)
+    p.on_frame(frame()); p.close()
+    assert p.refusal is not None
+    db.position = position(age_s=3)
+    p.on_frame(frame()); p.close()
+    assert p.refusal is None and len(db.added) == 1
+
+
+def test_dashboard_status_carries_the_refusal():
+    from railguard.web.runner import Runner
+    r = Runner()
+    assert r.snapshot()["publisher_refusal"] is None            # not publishing
+    r._publisher = SimpleNamespace(refusal={"reason": "position age unknown from unit-02", "at": 1})
+    assert r.snapshot()["publisher_refusal"]["reason"] == "position age unknown from unit-02"
+
+
+def test_bad_fix_age_is_unknown():
+    now = datetime.now(timezone.utc)
+    for bad in (-5, "x", True, None):
+        pos = {"timestamp": now - timedelta(seconds=10), "fix_age_ms": bad}
+        assert position_age_s(pos, now) is None
+    assert abs(position_age_s({"timestamp": now - timedelta(seconds=10), "fix_age_ms": 2000}, now) - 12) < 0.01
 
 
 def test_no_phone_position_is_not_used():

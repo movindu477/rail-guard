@@ -357,6 +357,7 @@ See §6.2. The full curves and confusion matrices are in `outputs/evaluation/` a
 | 9 | Pixel-by-pixel YUV→RGB in Dart is CPU-heavy. | `mobile/lib/detector.dart` | Forces the 8-frame skip and caps the mobile FPS. |
 | 10 | Mobile housekeeping (the failing default `widget_test.dart`, the stale 640/8400 comments and the unused 44.6 MB TFLite file are now dealt with): the app ID is `com.example.*` and release builds are signed with the debug key. | mobile app | Cleanup needed before any release build. |
 | 11 | Reproducibility: no `requirements.txt` for rail-guard; an absolute path to the training run in `training/export_mobile.py`; TEP-Net lives outside the repo (with the optional TensorRT lines commented out of its `requirements.txt`); the README is empty. | repo | Hard to set up on another machine. |
+| 12 | The position age sent with every upload (`fix_age_ms`) assumes the GPS fix time and the phone's clock share a time base. Android does not guarantee this. The correct monotonic source, `Location.getElapsedRealtimeNanos()`, is not exposed by the geolocator plugin; using it would mean dropping to platform code. | `mobile/lib/offline.dart` (`fixAgeMs`), `mobile/lib/main.dart` (`_uploadPosition`) | If the two differ, every receiver's position age is off by the difference: too young makes a stale position look current, too old drops a live one. The status card's LIVE / OLD / LOST rule (`line_status.dart`) makes the same assumption. |
 
 ---
 

@@ -1,15 +1,7 @@
-import { fmtAge, fmtDist, haversineM } from '../firebase.js'
+import { fmtDist, haversineM } from '../firebase.js'
+import { ageLabel, freshness } from '../trainAge.js'
 
-const LIVE_MS = 60_000
-const DROP_MS = 300_000
-
-function freshness(tsMs, nowMs) {
-  if (tsMs == null) return ['STALE', 'val-warn']
-  const age = nowMs - tsMs
-  if (age < LIVE_MS) return ['LIVE', 'val-ok']
-  if (age <= DROP_MS) return ['STALE', 'val-warn']
-  return ['DROPPED', 'val-danger']
-}
+const TAG_CLASS = { LIVE: 'val-ok', STALE: 'val-warn', DROPPED: 'val-danger' }
 
 export default function TrainList({ trains, ownUnitId, ownPos, nowMs }) {
   const sorted = [...trains].sort((a, b) => (b.tsMs || 0) - (a.tsMs || 0))
@@ -24,7 +16,8 @@ export default function TrainList({ trains, ownUnitId, ownPos, nowMs }) {
           <div className="empty-row">No units reporting.</div>
         ) : (
           sorted.map((t) => {
-            const [tag, cls] = freshness(t.tsMs, nowMs)
+            const tag = freshness(t.tsMs, t.fixAgeMs, nowMs)
+            const cls = TAG_CLASS[tag]
             const isOwn = ownUnitId && t.unitId === ownUnitId
             const dist = !isOwn && ownPos ? fmtDist(haversineM(ownPos.lat, ownPos.lon, t.lat, t.lon)) : null
             return (
@@ -35,7 +28,7 @@ export default function TrainList({ trains, ownUnitId, ownPos, nowMs }) {
                 </div>
                 <div className="item-meta mono">
                   {dist && <span>{dist} · </span>}
-                  <span>{fmtAge(t.tsMs, nowMs)} · </span>
+                  <span>{ageLabel(t.tsMs, t.fixAgeMs, nowMs)} · </span>
                   <span className={cls}>{tag}</span>
                 </div>
               </div>

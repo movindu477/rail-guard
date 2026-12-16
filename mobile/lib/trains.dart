@@ -15,12 +15,23 @@ const Duration trainMaxAge = Duration(minutes: 5);
 
 enum TrainFreshness { live, stale, dropped }
 
-/// Freshness of a train position report at [now].
-/// A missing timestamp ([lastSeen] == null) is treated as [TrainFreshness.stale],
-/// never [TrainFreshness.live], so an unknown age is never shown as current.
-TrainFreshness trainFreshness(DateTime? lastSeen, DateTime now) {
+/// How old a train's position is at [now]: the upload's age by its server
+/// time ([lastSeen]) plus how old the fix already was when it was sent
+/// ([fixAge], `fix_age_ms`). Null when either is missing: an older app build
+/// does not send fix_age_ms, and its age is not known.
+Duration? trainPositionAge(DateTime? lastSeen, DateTime now, {required Duration? fixAge}) =>
+    lastSeen == null || fixAge == null ? null : now.difference(lastSeen) + fixAge;
+
+/// Freshness of a train position report at [now]. An unknown age (no
+/// timestamp, or no fix_age_ms) is [TrainFreshness.stale], never
+/// [TrainFreshness.live], so it is never shown as current; it is still dropped
+/// once the upload alone is older than [trainMaxAge].
+TrainFreshness trainFreshness(DateTime? lastSeen, DateTime now, {required Duration? fixAge}) {
   if (lastSeen == null) return TrainFreshness.stale;
-  final age = now.difference(lastSeen);
+  final age = trainPositionAge(lastSeen, now, fixAge: fixAge);
+  if (age == null) {
+    return now.difference(lastSeen) > trainMaxAge ? TrainFreshness.dropped : TrainFreshness.stale;
+  }
   if (age < trainLiveMaxAge) return TrainFreshness.live;
   if (age <= trainMaxAge) return TrainFreshness.stale;
   return TrainFreshness.dropped;
@@ -30,12 +41,18 @@ TrainFreshness trainFreshness(DateTime? lastSeen, DateTime now) {
 int? speedMpsToKmh(double? speedMps) =>
     speedMps == null || speedMps < 0 ? null : (speedMps * 3.6).round();
 
-/// Human-readable age for the train sheet ("updated 12 s ago", "updated 3 min ago").
-String trainUpdatedAgo(DateTime? lastSeen, DateTime now) {
+/// Human-readable age for the train sheet ("position 12 s old",
+/// "position 3 min old"), or the upload's age when the fix's is unknown.
+String trainUpdatedAgo(DateTime? lastSeen, DateTime now, {required Duration? fixAge}) {
   if (lastSeen == null) return 'update time unknown';
-  final secs = now.difference(lastSeen).inSeconds.clamp(0, 99999);
-  if (secs < 60) return 'updated $secs s ago';
-  return 'updated ${secs ~/ 60} min ago';
+  String ago(Duration d) {
+    final secs = d.inSeconds.clamp(0, 99999);
+    return secs < 60 ? '$secs s' : '${secs ~/ 60} min';
+  }
+
+  final age = trainPositionAge(lastSeen, now, fixAge: fixAge);
+  if (age == null) return 'updated ${ago(now.difference(lastSeen))} ago, position age unknown';
+  return 'position ${ago(age)} old';
 }
 
 class OtherTrain {
@@ -47,7 +64,8 @@ class OtherTrain {
   final double lon;
   final double? heading;
   final double? speedMps;
-  final DateTime? lastSeen;
+  final DateTime? lastSeen; // server time of the upload
+  final Duration? fixAge; // fix_age_ms: how old the fix was when sent; null if not sent
 
   const OtherTrain({
     required this.unitId,
@@ -59,6 +77,7 @@ class OtherTrain {
     this.heading,
     this.speedMps,
     this.lastSeen,
+    this.fixAge,
   });
 
   /// Speed in km/h (rounded), or null if unknown.
@@ -70,7 +89,10 @@ class OtherTrain {
   /// e.g. "1005 UP" or "unit-02 UP".
   String get trainLabel => '$markerLabel ${service.short}';
 
-  TrainFreshness freshness(DateTime now) => trainFreshness(lastSeen, now);
+  TrainFreshness freshness(DateTime now) => trainFreshness(lastSeen, now, fixAge: fixAge);
+
+  /// For the train sheet: see [trainUpdatedAgo].
+  String updatedAgo(DateTime now) => trainUpdatedAgo(lastSeen, now, fixAge: fixAge);
 
   bool isLive(DateTime now) => freshness(now) == TrainFreshness.live;
 
@@ -85,6 +107,7 @@ class OtherTrain {
     final unit = (d['unit_id'] as String?)?.trim();
     final heading = d['heading'];
     final speed = d['speed_mps'];
+    final fixAgeMs = d['fix_age_ms'];
     return OtherTrain(
       unitId: (unit != null && unit.isNotEmpty) ? unit : id,
       trainNo: ((d['train_no'] as String?) ?? '').trim(),
@@ -95,6 +118,7 @@ class OtherTrain {
       heading: heading is num && heading >= 0 ? heading.toDouble() : null,
       speedMps: speed is num && speed >= 0 ? speed.toDouble() : null,
       lastSeen: lastSeen,
+      fixAge: fixAgeMs is num && fixAgeMs >= 0 ? Duration(milliseconds: fixAgeMs.round()) : null,
     );
   }
 }

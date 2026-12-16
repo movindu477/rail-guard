@@ -232,5 +232,7 @@ class Runner:
         data.update(state=self.state, message=self.message,
                     unit_id=self.settings.get("unit_id"),
                     publishing=bool(self.settings.get("publish")),
+                    # Why the last BRAKE NOW was not sent to other trains, or None.
+                    publisher_refusal=self._publisher.refusal if self._publisher else None,
                     camera=self.settings.get("camera"))
         return data

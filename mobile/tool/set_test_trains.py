@@ -21,6 +21,7 @@ def set_train(unit_id, train_no, driver_name, service, lat, lon, heading, speed_
         'speed_mps': speed_mps,
         'accuracy_m': 5.0,
         'timestamp': firestore.SERVER_TIMESTAMP,
+        'fix_age_ms': 0,  # as the app sends it: a fresh fix, so the test train shows live
     })
     print(f'Set {unit_id} ({train_no} {service}) at {lat:.5f}, {lon:.5f}, speed={speed_mps} mps, heading={heading}')
 
