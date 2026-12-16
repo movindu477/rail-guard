@@ -9,10 +9,12 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:vibration/vibration.dart';
 
-/// Testing switch: flutter run --dart-define=RAILGUARD_MUTE=true silences the
-/// beep, the STOP alarm and vibration. On-screen alerts still show. Off by
-/// default: a real build always sounds its alarms.
-const alarmsMuted = bool.fromEnvironment('RAILGUARD_MUTE');
+/// Testing switch, debug builds only: flutter run --dart-define=RAILGUARD_MUTE=true
+/// silences the beep, the STOP alarm, the spoken warning and vibration.
+/// On-screen alerts still show. A profile or release build ignores it and
+/// always sounds its alarms, whatever it was built with; there is no way to set
+/// it from inside the app. Guarded in test/build_flags_test.dart.
+const alarmsMuted = bool.fromEnvironment('RAILGUARD_MUTE') && kDebugMode;
 
 class Alarm {
   final _beep = AudioPlayer();

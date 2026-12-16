@@ -2,15 +2,20 @@
 // profile load. Styled after the full-bleed Class S14A coastal-line design with
 // the RAILGUARD header lockup in the sky and a red-to-white Slide-to-Start button
 // at the bottom.
+//
+// The one screen with no night mode: it looks the same at every hour.
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 
 import '../account.dart';
 import '../driver.dart';
 import '../firebase_options.dart';
 import '../locale_store.dart';
 import 'palette.dart';
+
+const _c = Palette.day;
 
 enum SplashRoute { login, register, map }
 
@@ -106,17 +111,21 @@ class _SplashScreenState extends State<SplashScreen>
 
   @override
   Widget build(BuildContext context) {
-    final c = Palette.of(context);
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.dark, // the app's is light at night
+      child: _screen(),
+    );
+  }
+
+  Widget _screen() {
     return Scaffold(
-      backgroundColor: c.splashBg,
+      backgroundColor: Palette.splashBg,
       body: Stack(
         fit: StackFit.expand,
         children: [
-          // Full-bleed train1.jpg, as it is by day and dimmed at night
+          // Full-bleed train1.jpg without dark opacity overlay
           Image.asset(
             'assets/images/train1.jpg',
-            color: c.photo,
-            colorBlendMode: BlendMode.modulate,
             fit: BoxFit.cover,
             alignment: const Alignment(-0.30, 0.35),
           ),
@@ -137,7 +146,7 @@ class _SplashScreenState extends State<SplashScreen>
                       fontFamily: defaultFontFamily,
                       fontSize: 31,
                       fontWeight: FontWeight.w700,
-                      color: c.splashInk,
+                      color: Palette.splashInk,
                       letterSpacing: 1.6,
                       fontFamilyFallback: scriptFontFallbacks,
                     ),
@@ -147,11 +156,11 @@ class _SplashScreenState extends State<SplashScreen>
                     width: 78,
                     height: 78,
                     decoration: BoxDecoration(
-                      color: c.logoDisc,
+                      color: _c.logoDisc,
                       borderRadius: BorderRadius.circular(22),
                       boxShadow: [
                         BoxShadow(
-                          color: c.shade.withValues(alpha: 0.14),
+                          color: _c.shade.withValues(alpha: 0.14),
                           blurRadius: 18,
                           offset: const Offset(0, 6),
                         ),
@@ -163,8 +172,6 @@ class _SplashScreenState extends State<SplashScreen>
                         padding: const EdgeInsets.all(6),
                         child: Image.asset(
                           'assets/images/logo_mark.png',
-                          color: c.logoDisc,
-                          colorBlendMode: BlendMode.modulate,
                           fit: BoxFit.contain,
                         ),
                       ),
@@ -197,7 +204,6 @@ class _SplashScreenState extends State<SplashScreen>
   }
 
   Widget _buildSlideToStartButton() {
-    final c = Palette.of(context);
     const double trackHeight = 60.0;
     const double thumbSize = 50.0;
     const double padding = 5.0;
@@ -218,18 +224,18 @@ class _SplashScreenState extends State<SplashScreen>
         // Text turns from red (on default white button) to white as the red
         // trail sweeps behind the thumb across the center.
         final textProgress = ((p - 0.20) / 0.45).clamp(0.0, 1.0);
-        final textColor = Color.lerp(c.dangerInk, c.onDanger, textProgress)!;
+        final textColor = Color.lerp(_c.dangerInk, _c.onDanger, textProgress)!;
 
         // Thumb starts red on the white button and transitions to white as the
         // red trail fills behind it so it remains clearly visible.
         final thumbColor = Color.lerp(
-          c.brand,
-          c.surface,
+          _c.brand,
+          _c.surface,
           (p * 1.4).clamp(0.0, 1.0),
         )!;
         final iconColor = Color.lerp(
-          c.onDanger,
-          c.brand,
+          _c.onDanger,
+          _c.brand,
           (p * 1.4).clamp(0.0, 1.0),
         )!;
 
@@ -257,11 +263,11 @@ class _SplashScreenState extends State<SplashScreen>
             width: maxTrackWidth,
             decoration: BoxDecoration(
               // Default button background is the card colour
-              color: c.surface,
+              color: _c.surface,
               borderRadius: BorderRadius.circular(trackHeight / 2),
               boxShadow: [
                 BoxShadow(
-                  color: c.shade.withValues(alpha: 0.25),
+                  color: _c.shade.withValues(alpha: 0.25),
                   blurRadius: 16,
                   offset: const Offset(0, 6),
                 ),
@@ -281,7 +287,7 @@ class _SplashScreenState extends State<SplashScreen>
                       width: redFillWidth,
                       child: DecoratedBox(
                         decoration: BoxDecoration(
-                          color: c.brand,
+                          color: _c.brand,
                           borderRadius: BorderRadius.circular(trackHeight / 2),
                         ),
                       ),
@@ -323,7 +329,7 @@ class _SplashScreenState extends State<SplashScreen>
                         shape: BoxShape.circle,
                         boxShadow: [
                           BoxShadow(
-                            color: c.shade.withValues(alpha: 0.18),
+                            color: _c.shade.withValues(alpha: 0.18),
                             blurRadius: 8,
                             offset: const Offset(0, 2),
                           ),

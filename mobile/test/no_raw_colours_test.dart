@@ -19,8 +19,14 @@ final rawColour = RegExp(
 
 /// Reaching past the theme to one palette by name is the same mistake. Only
 /// main.dart (the app) and bubble.dart (its own engine) choose between them.
+/// splash.dart has no night mode: it is the day palette at every hour.
 final namedPalette = RegExp(r'\bPalette\.(day|night)\b');
-const choosers = {'lib/main.dart', 'lib/bubble.dart', 'lib/ui/theme.dart'};
+const choosers = {
+  'lib/main.dart',
+  'lib/bubble.dart',
+  'lib/ui/theme.dart',
+  'lib/ui/splash.dart',
+};
 
 /// Blanks // comments, so a comment may mention a colour. Lines are kept.
 String withoutComments(String source) =>

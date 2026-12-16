@@ -1,0 +1,22 @@
+{
+  "_comment": [
+    "Station positions, kept apart from the track in railway_routes.json so it is always clear which positions came from where.",
+    "Copied unchanged from OpenStreetMap station and halt nodes. Not surveyed; a node can sit anywhere on the platform. Each is placed on the track by snapping it to the nearest point of its route, done in test/corridors_test.dart.",
+    "Only the stations that elephant_corridors.json names are here. Aluth Oya is missing: OpenStreetMap has no station or halt of that name (checked 2026-12-16), so it is not here and its corridor end is null."
+  ],
+  "source": {
+    "name": "OpenStreetMap",
+    "attribution": "(c) OpenStreetMap contributors",
+    "licence": "ODbL 1.0",
+    "query": "Overpass API: node[railway~^(station|halt)$](7.6,80.1,8.6,81.75)",
+    "osm_data_as_of": "2026-12-13T08:50:47Z"
+  },
+  "stations": [
+    {"name": "Palugaswewa", "osm_name": "Palugaswewa", "osm_node": 3092624215, "railway": "station", "lat": 8.0590196, "lon": 80.7132576},
+    {"name": "Gal Oya", "osm_name": "Galoya Junction Railway Station", "osm_node": 1169246212, "railway": "station", "lat": 8.1377809, "lon": 80.8658177},
+    {"name": "Minneriya", "osm_name": "Minneriya", "osm_node": 1173326127, "railway": "halt", "lat": 8.0653841, "lon": 80.8947665},
+    {"name": "Welikanda", "osm_name": "Welikanda", "osm_node": 3092912530, "railway": "station", "lat": 7.9471138, "lon": 81.2503557},
+    {"name": "Kantale", "osm_name": "Kantale", "osm_node": 1171391647, "railway": "station", "lat": 8.3562353, "lon": 81.0062054},
+    {"name": "Galgamuwa", "osm_name": "Galgamuwa", "osm_node": 1728286792, "railway": "station", "lat": 8.0021635, "lon": 80.2715285}
+  ]
+}

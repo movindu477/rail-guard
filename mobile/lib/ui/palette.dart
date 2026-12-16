@@ -106,8 +106,10 @@ class Palette extends ThemeExtension<Palette> {
   /// Photographs are multiplied by this: untouched by day, dim at night.
   final Color photo;
   final Color onPhoto;
-  final Color splashBg;
-  final Color splashInk;
+
+  /// The splash screen is the same by day and by night.
+  static const splashBg = Color(0xFFB5DDF0);
+  static const splashInk = Color(0xFF0A0C10);
 
   final bool dark;
 
@@ -180,8 +182,6 @@ class Palette extends ThemeExtension<Palette> {
     required this.shade,
     required this.photo,
     required this.onPhoto,
-    required this.splashBg,
-    required this.splashInk,
     required this.dark,
   });
 
@@ -254,8 +254,6 @@ class Palette extends ThemeExtension<Palette> {
     shade: Color(0xFF000000),
     photo: Color(0xFFFFFFFF),
     onPhoto: Color(0xFFFFFFFF),
-    splashBg: Color(0xFFB5DDF0),
-    splashInk: Color(0xFF0A0C10),
     dark: false,
   );
 
@@ -328,8 +326,6 @@ class Palette extends ThemeExtension<Palette> {
     shade: Color(0xFF000000),
     photo: Color(0xFF454B54),
     onPhoto: Color(0xFFE6EAEF),
-    splashBg: Color(0xFF0E1115),
-    splashInk: Color(0xFFE6EAEF),
     dark: true,
   );
 

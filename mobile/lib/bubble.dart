@@ -56,6 +56,7 @@ import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 // Only the constant: track.dart imports driver.dart (Firestore,
 // SharedPreferences), and nothing of that may run in the overlay engine.
 import 'track.dart' show earthRadiusM;
+import 'bubble_close.dart';
 import 'line_status.dart';
 import 'night.dart';
 import 'ui/palette.dart';
@@ -70,6 +71,20 @@ const bubbleShowsMiniMap = true;
 /// killed: the overlay runs in that process and dies with it. A vanished
 /// bubble is a visible failure; a lying one is not.
 const staleAfter = Duration(seconds: 20);
+
+/// The overlay window, in device pixels. 640 wide leaves the rest of the screen
+/// to whatever the driver opened; [_minWidthDp] keeps the words whole on a
+/// denser screen, where 640 pixels is narrower.
+const bubbleWidthPx = 640;
+const bubbleHeightDp = 182.0;
+const _minWidthDp = 228.0;
+
+(int, int) bubbleSizePx(double dpr) =>
+    (max(bubbleWidthPx, (_minWidthDp * dpr).round()), (bubbleHeightDp * dpr).round());
+
+/// Never "120" on one line and "m ahead" on the next.
+String keepUnits(String s) =>
+    s.replaceAllMapped(RegExp(r'(\d) (m|s|min|h|km)\b'), (m) => '${m[1]}\u00A0${m[2]}');
 
 /// Default width of the drawn mini-map view, in metres.
 const mapWidthM = 800.0;
@@ -280,10 +295,12 @@ class _BubbleAppState extends State<BubbleApp> {
   StreamSubscription? _sub;
   Timer? _tick;
   List<BubbleRailLine>? _lines;
+  final _closer = BubbleCloser();
 
   @override
   void initState() {
     super.initState();
+    _closer.addListener(() => setState(() {}));
     _sub = FlutterOverlayWindow.overlayListener.listen((event) {
       // Parse only what looks like the app's JSON snapshot, and never let a
       // bad message take the bubble down.
@@ -293,6 +310,7 @@ class _BubbleAppState extends State<BubbleApp> {
       try {
         final d = BubbleData.fromJson(s);
         setState(() => _data = d);
+        _closer.warningLevel(d.level);
       } catch (e) {
         debugPrint('RG_BUBBLE: ignored unparseable message: $e');
       }
@@ -329,6 +347,7 @@ class _BubbleAppState extends State<BubbleApp> {
   void dispose() {
     _sub?.cancel();
     _tick?.cancel();
+    _closer.dispose();
     super.dispose();
   }
 
@@ -347,6 +366,10 @@ class _BubbleAppState extends State<BubbleApp> {
           now: DateTime.now(),
           lines: _lines ?? const [],
           onTap: _openApp,
+          close: _closer.phase,
+          onAskClose: _closer.ask,
+          onCancelClose: _closer.cancel,
+          onConfirmClose: _closer.confirm,
         ),
       ),
     );
@@ -362,12 +385,22 @@ class BubbleCard extends StatelessWidget {
     required this.now,
     this.lines = const [],
     this.onTap,
+    this.close = ClosePhase.idle,
+    this.onAskClose,
+    this.onCancelClose,
+    this.onConfirmClose,
   });
 
   final BubbleData data;
   final DateTime now;
   final List<BubbleRailLine> lines;
   final VoidCallback? onTap;
+
+  /// The ✕ and its question: bubble_close.dart.
+  final ClosePhase close;
+  final VoidCallback? onAskClose;
+  final VoidCallback? onCancelClose;
+  final VoidCallback? onConfirmClose;
 
   Duration? get _pushAge => data.at == null ? null : now.difference(data.at!);
 
@@ -510,19 +543,12 @@ class BubbleCard extends StatelessWidget {
     };
   }
 
-  String _footer() {
-    final parts = <String>[if (data.trainLabel.isNotEmpty) data.trainLabel];
-    if (_stale) {
-      final a = _pushAge;
-      parts.add(a == null ? 'waiting for the app' : 'last update ${ageText(a)} ago');
-    } else {
-      final a = _fixAge;
-      if (a != null) parts.add('${ageText(a)} ago');
-    }
-    if (data.queued > 0) {
-      parts.add('${data.queued} report${data.queued == 1 ? '' : 's'} queued');
-    }
-    return parts.join(' · ');
+  /// What follows the train's name on the footer: "11 s". Kept apart from the
+  /// name so that a long name is cut, never the age.
+  String _footerAge() {
+    final a = _stale ? _pushAge : _fixAge;
+    if (a == null) return _stale ? 'waiting' : '';
+    return _stale ? 'silent ${ageText(a)}' : ageText(a);
   }
 
   @override
@@ -540,175 +566,337 @@ class BubbleCard extends StatelessWidget {
     final media = MediaQuery.of(context);
     final clampedScale = media.textScaler.clamp(minScaleFactor: 0.9, maxScaleFactor: 1.12);
 
+    final asking = close != ClosePhase.idle;
     return MediaQuery(
       data: media.copyWith(textScaler: clampedScale),
-      child: GestureDetector(
-        // Tap anywhere on the bubble to come back to the full map.
-        onTap: onTap,
-        child: Container(
-          clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(
-            color: p.surface,
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(
-              color: st.cardBorder,
-              width: st.urgent ? 2.0 : 1.25,
+      child: Container(
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: p.surface,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(
+            color: st.cardBorder,
+            width: st.urgent ? 2.0 : 1.25,
+          ),
+        ),
+        child: Stack(
+          children: [
+            // Tap anywhere but the ✕ to come back to the full map. Not while
+            // the close question is up: a near miss must not open the app.
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: asking ? null : onTap,
+                child: asking
+                    ? _closePanel(p, st)
+                    : _body(p, st, hasPos, positionOld, hasAlertHazard, dotColour),
+              ),
+            ),
+            // The ✕ has its own 44 dp corner, over the tap area, not inside it.
+            if (!asking)
+              Positioned(
+                top: 0,
+                right: 0,
+                child: Semantics(
+                  button: true,
+                  label: 'Close RailGuard',
+                  child: GestureDetector(
+                    key: const ValueKey('bubble-close'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onAskClose,
+                    child: SizedBox(
+                      width: 44,
+                      height: 44,
+                      child: Center(
+                        child: Container(
+                          width: 24,
+                          height: 24,
+                          decoration: BoxDecoration(
+                            color: p.chip,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: p.fieldBorder),
+                          ),
+                          child: Icon(Icons.close_rounded, size: 15, color: p.textDim),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Colour, word and icon always come from the same [_Status] row.
+  Widget _badge(_Status st) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        decoration: BoxDecoration(
+          color: st.badgeBg,
+          borderRadius: BorderRadius.circular(11),
+          border: Border.all(color: st.badgeBorder, width: 1),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(st.icon, size: 16, color: st.badgeFg),
+            const SizedBox(width: 5),
+            Flexible(
+              // The longest, CANNOT CHECK, is drawn a little smaller, not cut.
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  st.level,
+                  maxLines: 1,
+                  style: TextStyle(
+                    color: st.badgeFg,
+                    fontSize: 13.5,
+                    height: 1.05,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.2,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+
+  /// The close question, or that it failed. The status badge stays above it.
+  Widget _closePanel(Palette p, _Status st) {
+    final failed = close == ClosePhase.failed;
+    final closing = close == ClosePhase.closing;
+    Widget button(String text, VoidCallback? onTap, {bool solid = false}) => Expanded(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onTap,
+            child: Container(
+              height: 40,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: solid ? p.text : p.chip,
+                borderRadius: BorderRadius.circular(12),
+                border: solid ? null : Border.all(color: p.fieldBorder),
+              ),
+              child: Text(
+                text,
+                style: TextStyle(
+                  color: solid ? p.surface : p.text,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
             ),
           ),
-          child: Stack(
-            children: [
-              // Layer 1: Full-bleed railway map.
-              if (bubbleShowsMiniMap)
-                Positioned.fill(
+        );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 9, 12, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _badge(st),
+          const SizedBox(height: 5),
+          Text(
+            failed ? closeFailedText : (closing ? 'Closing…' : closeQuestion),
+            style: TextStyle(
+              color: p.text,
+              fontSize: 13.5,
+              height: 1.2,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          if (close == ClosePhase.asking)
+            Expanded(
+              child: Text(
+                closeConsequence,
+                style: TextStyle(
+                  color: p.textDim,
+                  fontSize: 11.5,
+                  height: 1.25,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            )
+          else
+            const Spacer(),
+          if (!closing)
+            Row(
+              children: [
+                button(failed ? 'OK' : 'Cancel', onCancelClose),
+                if (!failed) ...[
+                  const SizedBox(width: 8),
+                  button('Close', onConfirmClose, solid: true),
+                ],
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _body(
+    Palette p,
+    _Status st,
+    bool hasPos,
+    bool positionOld,
+    bool hasAlertHazard,
+    Color dotColour,
+  ) {
+    final age = _footerAge();
+    final footerStyle = TextStyle(
+      color: p.textDim,
+      fontSize: 11.5,
+      height: 1.25,
+      fontWeight: FontWeight.w500,
+    );
+    return Stack(
+      children: [
+        // Layer 1: Full-bleed railway map.
+        if (bubbleShowsMiniMap)
+          Positioned.fill(
+            child: CustomPaint(
+              painter: _MiniMapPainter(
+                lines: lines,
+                lat: _stale ? null : data.lat,
+                lon: _stale ? null : data.lon,
+                headingDeg: _stale ? null : data.headingDeg,
+                hazards: _stale ? const [] : data.ahead,
+                showTrain: !_stale && hasPos,
+                positionOld: positionOld,
+                p: p,
+              ),
+            ),
+          ),
+
+        // Layer 2: Soft horizontal scrim so the left rail and
+        // status details stay razor-sharp while blending smoothly into
+        // the live map on the right.
+        Positioned.fill(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.centerLeft,
+                end: Alignment.centerRight,
+                stops: const [0.0, 0.5, 0.64, 0.78, 1.0],
+                colors: [
+                  st.leftTint,
+                  p.surface.withValues(alpha: 0.96),
+                  p.surface.withValues(alpha: 0.74),
+                  p.surface.withValues(alpha: 0.0),
+                  p.surface.withValues(alpha: 0.0),
+                ],
+              ),
+            ),
+          ),
+        ),
+
+        // Layer 3: Left current-location dot rail + status details.
+        Positioned.fill(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(9, 10, 10, 9),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Vertical current-location indicator rail (no destination,
+                // no turn-by-turn items — only current location dot +
+                // upward arrow and dashed track ahead).
+                SizedBox(
+                  width: 20,
                   child: CustomPaint(
-                    painter: _MiniMapPainter(
-                      lines: lines,
-                      lat: _stale ? null : data.lat,
-                      lon: _stale ? null : data.lon,
-                      headingDeg: _stale ? null : data.headingDeg,
-                      hazards: _stale ? const [] : data.ahead,
-                      showTrain: !_stale && hasPos,
-                      positionOld: positionOld,
+                    painter: _LocationRailPainter(
+                      dotColour: dotColour,
+                      aheadAlertColour: hasAlertHazard ? st.colour : null,
                       p: p,
                     ),
                   ),
                 ),
-
-              // Layer 2: Soft horizontal scrim so the left rail and
-              // status details stay razor-sharp while blending smoothly into
-              // the live map on the right.
-              Positioned.fill(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.centerLeft,
-                      end: Alignment.centerRight,
-                      stops: const [0.0, 0.42, 0.58, 0.74, 1.0],
-                      colors: [
-                        st.leftTint,
-                        p.surface.withValues(alpha: 0.96),
-                        p.surface.withValues(alpha: 0.74),
-                        p.surface.withValues(alpha: 0.0),
-                        p.surface.withValues(alpha: 0.0),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-
-              // Layer 3: Left current-location dot rail + status details.
-              Positioned.fill(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 13, 14, 13),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Vertical current-location indicator rail (no destination,
-                      // no turn-by-turn items — only current location dot +
-                      // upward arrow and dashed track ahead).
-                      SizedBox(
-                        width: 22,
-                        child: CustomPaint(
-                          painter: _LocationRailPainter(
-                            dotColour: dotColour,
-                            aheadAlertColour: hasAlertHazard ? st.colour : null,
-                            p: p,
+                      // Clear of the ✕ in the corner.
+                      Padding(padding: const EdgeInsets.only(right: 34), child: _badge(st)),
+                      const SizedBox(height: 8),
+                      // Primary detail (hazard + distance, or clear/GPS detail),
+                      // in the left zone so the map stays unobstructed.
+                      FractionallySizedBox(
+                        widthFactor: 0.66,
+                        child: Text(
+                          keepUnits(st.detail),
+                          maxLines: 4,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: p.text,
+                            fontSize: 14,
+                            height: 1.2,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                       ),
-                      const SizedBox(width: 10),
-                      // Existing banner details, kept cleanly in the left zone
-                      // so the right map area stays unobstructed.
-                      Expanded(
-                        flex: 64,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                      const Spacer(),
+                      // Footer, one line: train, age, queued reports.
+                      Container(
+                        padding: const EdgeInsets.only(right: 5),
+                        decoration: BoxDecoration(
+                          color: p.surface.withValues(alpha: 0.85),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            // Status badge (icon + level — colour, word and
-                            // icon always from the same _Status row).
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                              width: 6.5,
+                              height: 6.5,
                               decoration: BoxDecoration(
-                                color: st.badgeBg,
-                                borderRadius: BorderRadius.circular(11),
-                                border: Border.all(color: st.badgeBorder, width: 1),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(st.icon, size: 17, color: st.badgeFg),
-                                  const SizedBox(width: 6),
-                                  Flexible(
-                                    child: Text(
-                                      st.level,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: st.badgeFg,
-                                        fontSize: 15,
-                                        height: 1.05,
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: 0.3,
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                                color: positionOld ? p.stale : p.live,
+                                shape: BoxShape.circle,
                               ),
                             ),
-                            const SizedBox(height: 8),
-                            // Primary detail (hazard + distance, or clear/GPS detail).
-                            Text(
-                              st.detail,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: p.text,
-                                fontSize: 14.5,
-                                height: 1.22,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            const Spacer(),
-                            // Footer: train label, freshness age, queued reports.
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.center,
-                              children: [
-                                Container(
-                                  width: 6.5,
-                                  height: 6.5,
-                                  decoration: BoxDecoration(
-                                    color: positionOld ? p.stale : p.live,
-                                    shape: BoxShape.circle,
-                                  ),
+                            const SizedBox(width: 6),
+                            if (data.trainLabel.isNotEmpty)
+                              Flexible(
+                                child: Text(
+                                  data.trainLabel,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: footerStyle,
                                 ),
-                                const SizedBox(width: 6),
-                                Expanded(
-                                  child: Text(
-                                    _footer(),
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: p.textDim,
-                                      fontSize: 11.5,
-                                      height: 1.25,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
+                              ),
+                            if (age.isNotEmpty)
+                              Text(
+                                data.trainLabel.isEmpty ? age : ' · $age',
+                                maxLines: 1,
+                                style: footerStyle,
+                              ),
+                            // Reports not sent yet: an icon and a number, as
+                            // the words do not fit on one line.
+                            if (data.queued > 0)
+                              Semantics(
+                                label: '${data.queued} report${data.queued == 1 ? '' : 's'} queued',
+                                excludeSemantics: true,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const SizedBox(width: 7),
+                                    Icon(Icons.cloud_upload_outlined, size: 14, color: p.textDim),
+                                    const SizedBox(width: 2),
+                                    Text('${data.queued}', maxLines: 1, style: footerStyle),
+                                  ],
                                 ),
-                              ],
-                            ),
+                              ),
                           ],
                         ),
                       ),
-                      const Spacer(flex: 36),
                     ],
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-      ),
+      ],
     );
   }
 }

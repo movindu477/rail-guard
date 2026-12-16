@@ -1755,22 +1755,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _showBubble() async {
     if (!await FlutterOverlayWindow.isPermissionGranted()) return;
     if (await FlutterOverlayWindow.isActive()) return;
-    // Device pixels, not dp: ~92% of screen width and ~180 dp tall so the
-    // redesigned white navigation card has clear room for the dot rail, status
-    // details, and live railway map without covering the host app.
-    var widthPx = 1000;
-    var heightPx = 500;
+    // Device pixels, not dp: see bubbleSizePx.
+    var (widthPx, heightPx) = (bubbleWidthPx, 500);
     if (mounted) {
       final view = View.of(context);
       final dpr = view.devicePixelRatio;
-      final screenWidthPx = view.physicalSize.width;
-      if (dpr > 0 && screenWidthPx > 0) {
-        widthPx = (screenWidthPx * 0.92).round().clamp(
-          (310 * dpr).round(),
-          (390 * dpr).round(),
-        );
-        heightPx = (182 * dpr).round();
-      }
+      if (dpr > 0) (widthPx, heightPx) = bubbleSizePx(dpr);
     }
     await FlutterOverlayWindow.showOverlay(
       height: heightPx,

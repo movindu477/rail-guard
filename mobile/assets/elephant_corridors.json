@@ -1,0 +1,96 @@
+{
+  "_comment": [
+    "Elephant corridors: stretches of line where trains hit elephants.",
+    "A corridor is a route id and a chainage range in railway_routes.json, so it follows the track. Chainage is metres from the route's first point.",
+    "Station positions come from stations.json (OpenStreetMap), never typed in. test/corridors_test.dart works every chainage out again from stations.json and the track, and fails if this file disagrees.",
+    "Every corridor is the study's length on the track. A corridor that is too short fails silently exactly where a collision happened; one that is too long only over-warns, so where the stations are closer together than the study's length, the corridor is lengthened to it.",
+    "Junction rule: an end at a junction stays at the junction, because past it the train could be on either line and one corridor follows one route. The whole difference goes on the other end. Otherwise it is added half at each end, since which end the study's extra distance lies on is not known.",
+    "Where the study gives one place and a length, the length is centred on that place's station.",
+    "chainage_m is null where a position is not known yet. It must not be filled in by hand; a corridor with a null end is never detected.",
+    "Minneriya - Gal Oya: press reports describe this stretch as 16 km. The study gives 10.2 km. The study is what is used here.",
+    "Route ids come from the route builder. If the routes are rebuilt, test/corridors_test.dart fails if anything here has moved."
+  ],
+  "source": "Karunasena, T., Weerakoon, D., Wijesinghe, M., Wijeratne, S., and Fernando, P., \"Spatial Analysis of Elephant-Train Collisions in Sri Lanka,\" Proceedings of the Annual Sessions, WILDLANKA International Symposium, November 2024.",
+  "source_short": "Karunasena et al. 2024",
+  "corridors": [
+    {
+      "id": "palugaswewa-gal-oya",
+      "name": "Palugaswewa – Gal Oya",
+      "line": "Maho–Gal Oya",
+      "route_id": "r16",
+      "from": {"station": "Palugaswewa", "chainage_m": 61749.4, "basis": "26.8 km before the Gal Oya junction; Palugaswewa (stations.json, r16 at 65018.2) is 3269.2 m inside"},
+      "to": {"station": "Gal Oya", "chainage_m": 88549.4, "basis": "end of r16, the Gal Oya junction; Gal Oya station (stations.json, r16 at 88378.3) is 171.1 m inside"},
+      "length_km": 26.8,
+      "collisions": {"share_of_line_pct": 81.8, "n": 27},
+      "source": "Karunasena et al. 2024",
+      "provisional": true,
+      "note": "The stations are 23.36 km apart on the track; the study gives 26.8 km. Junction rule: the Gal Oya end stays at the junction and the whole difference goes on the Palugaswewa end, so the corridor is 26.8 km on the track."
+    },
+    {
+      "id": "gal-oya-minneriya",
+      "name": "Gal Oya – Minneriya",
+      "line": "Gal Oya–Batticaloa",
+      "route_id": "r17",
+      "from": {"station": "Gal Oya", "chainage_m": 0.0, "basis": "start of r17, the Gal Oya junction; the station itself is on r16, 171.1 m before it"},
+      "to": {"station": "Minneriya", "chainage_m": 10200.0, "basis": "10.2 km after the Gal Oya junction; Minneriya (stations.json, r17 at 9341.2) is 858.8 m inside"},
+      "length_km": 10.2,
+      "collisions": {"share_of_line_pct": 22.2, "n": 6},
+      "source": "Karunasena et al. 2024",
+      "provisional": true,
+      "note": "Press reports say 16 km; the study's 10.2 km is used. Junction rule: the Gal Oya end stays at the junction and the corridor runs 10.2 km along r17 from it."
+    },
+    {
+      "id": "welikanda",
+      "name": "Welikanda",
+      "line": "Gal Oya–Batticaloa",
+      "route_id": "r17",
+      "from": {"station": "Welikanda", "chainage_m": 51587.0, "basis": "stations.json, on r17 at 59237.0, less 7650 m"},
+      "to": {"station": "Welikanda", "chainage_m": 66887.0, "basis": "stations.json, on r17 at 59237.0, plus 7650 m"},
+      "length_km": 15.3,
+      "collisions": {"share_of_line_pct": 44.4, "n": 12},
+      "source": "Karunasena et al. 2024",
+      "provisional": true,
+      "note": "The study names a place and a length, not two stations. The 15.3 km is centred on Welikanda station."
+    },
+    {
+      "id": "galgamuwa",
+      "name": "Galgamuwa",
+      "line": "Northern",
+      "route_id": null,
+      "from": {"station": null, "chainage_m": null, "basis": "extent to be confirmed"},
+      "to": {"station": null, "chainage_m": null, "basis": "extent to be confirmed"},
+      "length_km": null,
+      "collisions": null,
+      "source": "Karunasena et al. 2024",
+      "provisional": true,
+      "note": "Extent to be confirmed. Sri Lanka Railways sited CCTV here. Galgamuwa station is about 200 m past the point where r58 becomes r12, so the corridor may need one entry on each."
+    },
+    {
+      "id": "near-gal-oya-trincomalee-line",
+      "name": "Near Gal Oya (Trincomalee line)",
+      "line": "Gal Oya–Trincomalee",
+      "route_id": "r115",
+      "from": {"station": null, "chainage_m": 65241.7, "basis": "5.2 km from the Gal Oya junction along r115"},
+      "to": {"station": "Gal Oya", "chainage_m": 70441.7, "basis": "end of r115, the Gal Oya junction"},
+      "length_km": 5.2,
+      "collisions": {"share_of_line_pct": 14.3, "n": 2},
+      "source": "Karunasena et al. 2024",
+      "provisional": true,
+      "extent_inferred": true,
+      "note": "Hotspot 4. Unlike the others, this extent is inferred: the study says only \"close to Gal Oya\" and gives no bounding stations, so it is anchored at the Gal Oya junction and run 5.2 km outward along r115."
+    },
+    {
+      "id": "aluth-oya-kantale",
+      "name": "Aluth Oya – Kantale",
+      "line": "Gal Oya–Trincomalee",
+      "route_id": "r115",
+      "from": {"station": "Aluth Oya", "chainage_m": null, "basis": "not in stations.json: OpenStreetMap has no Aluth Oya station or halt"},
+      "to": {"station": "Kantale", "chainage_m": 40808.4, "basis": "stations.json, on r115"},
+      "length_km": 11.4,
+      "collisions": {"share_of_line_pct": 71.4, "n": 10},
+      "source": "Karunasena et al. 2024",
+      "provisional": true,
+      "note": "Hotspot 5. Not watched until Aluth Oya has a position. When it has one, the corridor is lengthened to 11.4 km if the stations are closer than that."
+    }
+  ]
+}

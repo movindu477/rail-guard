@@ -109,7 +109,6 @@ void main() {
         ('bubble badge, no data', n.textDim, n.chip),
         ('bubble CAUTION', n.onWarn, n.bubbleWarn),
         ('pin badge', n.onPending, n.pendingFill),
-        ('splash title', n.splashInk, n.splashBg),
       ]) {
         expect(contrast(fg, bg), greaterThanOrEqualTo(4.5), reason: name);
       }
@@ -124,7 +123,7 @@ void main() {
     });
     test('every surface is dark', () {
       for (final c in [n.bg, n.surface, n.surfaceHigh, n.field, n.pill, n.noticeBg, n.conflictBg,
-          n.chip, n.okBg, n.pendingFill, n.dangerTint, n.warnTint, n.agingTint, n.splashBg]) {
+          n.chip, n.okBg, n.pendingFill, n.dangerTint, n.warnTint, n.agingTint]) {
         expect(lum(c), lessThan(0.03), reason: '$c');
       }
     });

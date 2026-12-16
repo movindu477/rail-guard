@@ -119,7 +119,7 @@ void main() {
           await tester.pumpWidget(
               _bubble(fixAge: fixAge, gpsOk: gpsOk, feedAge: feedAge, feedProblem: problem));
           expect(find.text(line.word), findsOneWidget, reason: 'bubble: $why');
-          expect(find.text(line.detail), findsOneWidget, reason: 'bubble: $why');
+          expect(find.text(keepUnits(line.detail)), findsOneWidget, reason: 'bubble: $why');
           final bubbleClear = find.text('CLEAR').evaluate().isNotEmpty;
 
           await tester.pumpWidget(
