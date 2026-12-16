@@ -3,7 +3,10 @@
 // status card rule, and pending report badge / 5-minute unsent warning.
 // Pure Dart, runs offline with `flutter test`.
 
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:railguard_app/line_status.dart';
 import 'package:railguard_app/offline.dart';
 import 'package:railguard_app/warning.dart';
 
@@ -22,7 +25,7 @@ void main() {
       final gate = PositionUploadGate();
 
       // First fix always uploads
-      expect(gate.tryUpload(lat: _lat0, lon: _lon0, now: _t0), isTrue);
+      expect(gate.tryUpload(lat: _lat0, lon: _lon0, now: _t0, fixAt: _t0, gpsOk: true, offline: false), isTrue);
 
       // Moved 5 m after 5 s -> skipped
       expect(
@@ -30,6 +33,9 @@ void main() {
           lat: _latPlusM(_lat0, 5.0),
           lon: _lon0,
           now: _t0.add(const Duration(seconds: 5)),
+          fixAt: _t0.add(const Duration(seconds: 5)),
+          gpsOk: true,
+          offline: false,
         ),
         isFalse,
       );
@@ -40,6 +46,9 @@ void main() {
           lat: _latPlusM(_lat0, 9.5),
           lon: _lon0,
           now: _t0.add(const Duration(seconds: 29)),
+          fixAt: _t0.add(const Duration(seconds: 29)),
+          gpsOk: true,
+          offline: false,
         ),
         isFalse,
       );
@@ -49,15 +58,15 @@ void main() {
 
     test('upload fires at 30 s regardless of movement', () {
       final gate = PositionUploadGate();
-      expect(gate.tryUpload(lat: _lat0, lon: _lon0, now: _t0), isTrue);
+      expect(gate.tryUpload(lat: _lat0, lon: _lon0, now: _t0, fixAt: _t0, gpsOk: true, offline: false), isTrue);
 
       // Standing completely still: skipped at 25 s, fires at 30 s
       expect(
-        gate.tryUpload(lat: _lat0, lon: _lon0, now: _t0.add(const Duration(seconds: 25))),
+        gate.tryUpload(lat: _lat0, lon: _lon0, now: _t0.add(const Duration(seconds: 25)), fixAt: _t0.add(const Duration(seconds: 25)), gpsOk: true, offline: false),
         isFalse,
       );
       expect(
-        gate.tryUpload(lat: _lat0, lon: _lon0, now: _t0.add(const Duration(seconds: 30))),
+        gate.tryUpload(lat: _lat0, lon: _lon0, now: _t0.add(const Duration(seconds: 30)), fixAt: _t0.add(const Duration(seconds: 30)), gpsOk: true, offline: false),
         isTrue,
       );
       expect(gate.uploadCount, equals(2));
@@ -65,7 +74,7 @@ void main() {
 
     test('upload fires immediately past 10 m', () {
       final gate = PositionUploadGate();
-      expect(gate.tryUpload(lat: _lat0, lon: _lon0, now: _t0), isTrue);
+      expect(gate.tryUpload(lat: _lat0, lon: _lon0, now: _t0, fixAt: _t0, gpsOk: true, offline: false), isTrue);
 
       // Only 2 s later, moved 12 m (> 10 m) -> fires immediately
       final latMoved = _latPlusM(_lat0, 12.0);
@@ -75,6 +84,9 @@ void main() {
           lat: latMoved,
           lon: _lon0,
           now: _t0.add(const Duration(seconds: 2)),
+          fixAt: _t0.add(const Duration(seconds: 2)),
+          gpsOk: true,
+          offline: false,
         ),
         isTrue,
       );
@@ -91,11 +103,11 @@ void main() {
         final now = _t0.add(Duration(seconds: sec));
         // Standing train: tiny 1 m GPS jitter
         final jitterLat = _latPlusM(_lat0, (sec % 10 == 0) ? 0.5 : -0.5);
-        standingGate.tryUpload(lat: jitterLat, lon: _lon0, now: now);
+        standingGate.tryUpload(lat: jitterLat, lon: _lon0, now: now, fixAt: now, gpsOk: true, offline: false);
 
         // Moving train (~50 km/h ≈ 13.9 m/s -> ~69.5 m every 5 s)
         curLat = _latPlusM(curLat, 69.5);
-        movingGate.tryUpload(lat: curLat, lon: _lon0, now: now);
+        movingGate.tryUpload(lat: curLat, lon: _lon0, now: now, fixAt: now, gpsOk: true, offline: false);
       }
 
       expect(standingGate.uploadCount, equals(120));
@@ -340,6 +352,126 @@ void main() {
         ..restore({'sent': {'h-2': 'x'}});
       expect(t.isSent('h-2'), isFalse);
       expect(t.refusedList, isEmpty);
+    });
+  });
+
+  group('PositionUploadGate — a lost fix is never uploaded', () {
+    const sec = Duration(seconds: 1);
+
+    test('GPS lost: the last fix, offered every 5 s for 10 minutes, stops going at 45 s', () {
+      final gate = PositionUploadGate();
+      final sentAtAge = <Duration>[];
+      for (var s = 0; s <= 600; s += 5) {
+        final now = _t0.add(Duration(seconds: s));
+        // The fix never changes: GPS is gone, the app still holds the last one.
+        if (gate.tryUpload(lat: _lat0, lon: _lon0, now: now, fixAt: _t0, gpsOk: true, offline: false)) {
+          sentAtAge.add(now.difference(_t0));
+        }
+      }
+      expect(sentAtAge.where((a) => a > positionLostAfter), isEmpty,
+          reason: 'uploaded a position older than $positionLostAfter');
+      expect(sentAtAge, [Duration.zero, const Duration(seconds: 30)]); // first fix, one heartbeat
+    });
+
+    test('the boundary is line_status.dart\'s: 45 s goes, 46 s does not', () {
+      PositionUploadGate fresh() => PositionUploadGate();
+      final now = _t0.add(const Duration(minutes: 5));
+      expect(
+          fresh().tryUpload(
+              lat: _lat0, lon: _lon0, now: now, fixAt: now.subtract(positionLostAfter), gpsOk: true, offline: false),
+          isTrue);
+      expect(
+          fresh().tryUpload(
+              lat: _lat0, lon: _lon0, now: now, fixAt: now.subtract(positionLostAfter + sec), gpsOk: true, offline: false),
+          isFalse);
+    });
+
+    test('a known GPS problem, or no fix time, sends nothing however fresh', () {
+      expect(PositionUploadGate().tryUpload(lat: _lat0, lon: _lon0, now: _t0, fixAt: _t0, gpsOk: false, offline: false),
+          isFalse);
+      expect(PositionUploadGate().tryUpload(lat: _lat0, lon: _lon0, now: _t0, fixAt: null, gpsOk: true, offline: false),
+          isFalse);
+    });
+
+    test('a refused upload is not recorded: the first good fix after it goes at once', () {
+      final gate = PositionUploadGate();
+      expect(gate.tryUpload(lat: _lat0, lon: _lon0, now: _t0, fixAt: _t0, gpsOk: true, offline: false), isTrue);
+      final t31 = _t0.add(const Duration(seconds: 31)), t32 = t31.add(sec);
+      expect(gate.tryUpload(lat: _lat0, lon: _lon0, now: t31, fixAt: _t0, gpsOk: false, offline: false), isFalse);
+      expect(gate.tryUpload(lat: _lat0, lon: _lon0, now: t32, fixAt: t32, gpsOk: true, offline: false), isTrue);
+      expect(gate.uploadCount, 2);
+    });
+
+    test('the app hands the gate the fix\'s own time and its GPS state', () {
+      final src = File('lib/main.dart').readAsStringSync();
+      final call = RegExp(r'_uploadGate\.tryUpload\(([^;]*?)\)\)').firstMatch(src)?.group(1);
+      expect(call, isNotNull);
+      expect(call, allOf(contains('fixAt: pos.timestamp'), contains('gpsOk: _gpsOk')));
+    });
+  });
+
+  group('fix_age_ms: how old the fix was when sent', () {
+    test('a duration on one clock, never negative', () {
+      final now = _t0.add(const Duration(seconds: 40));
+      expect(fixAgeMs(now: now, fixAt: _t0), 40000);
+      expect(fixAgeMs(now: _t0, fixAt: now), 0); // fix stamped ahead of the phone clock
+    });
+
+    test('it is right on a phone whose clock is hours out', () {
+      final wrong = _t0.add(const Duration(hours: 5)); // same 40 s, both shifted
+      expect(fixAgeMs(now: wrong.add(const Duration(seconds: 40)), fixAt: wrong), 40000);
+    });
+
+    test('the app sends it, from the fix\'s own time, next to the server timestamp', () {
+      final src = File('lib/main.dart').readAsStringSync();
+      expect(src, contains("'fix_age_ms': fixAgeMs(now: now, fixAt: pos.timestamp),"));
+      expect(src, contains("'timestamp': FieldValue.serverTimestamp(),"));
+    });
+  });
+
+  group('PositionUploadGate — positions are never queued offline', () {
+    test('offline: nothing goes, however fresh the fix, for as long as it lasts', () {
+      final gate = PositionUploadGate();
+      var sent = 0;
+      for (var s = 0; s <= 600; s += 5) {
+        final now = _t0.add(Duration(seconds: s));
+        if (gate.tryUpload(lat: _lat0, lon: _lon0, now: now, fixAt: now, gpsOk: true, offline: true)) {
+          sent++;
+        }
+      }
+      expect(sent, 0);
+      expect(gate.uploadCount, 0);
+    });
+
+    test('back online, the first fix goes at once: the refusals were not recorded', () {
+      final gate = PositionUploadGate();
+      expect(gate.tryUpload(lat: _lat0, lon: _lon0, now: _t0, fixAt: _t0, gpsOk: true, offline: false), isTrue);
+      final t31 = _t0.add(const Duration(seconds: 31)), t32 = t31.add(const Duration(seconds: 1));
+      expect(gate.tryUpload(lat: _lat0, lon: _lon0, now: t31, fixAt: t31, gpsOk: true, offline: true), isFalse);
+      expect(gate.tryUpload(lat: _lat0, lon: _lon0, now: t32, fixAt: t32, gpsOk: true, offline: false), isTrue);
+      expect(gate.uploadCount, 2);
+    });
+
+    test('offline is the app\'s "No signal" rule: more than 60 s without the server', () {
+      final f = FeedFreshnessTracker(startedAt: _t0)
+        ..recordHazardServerUpdate(_t0)
+        ..recordTrainServerUpdate(_t0);
+      expect(f.isStale(_t0.add(const Duration(seconds: 60))), isFalse);
+      expect(f.isStale(_t0.add(const Duration(seconds: 61))), isTrue);
+    });
+
+    test('the app passes that rule to the gate', () {
+      final src = File('lib/main.dart').readAsStringSync();
+      final call = RegExp(r'_uploadGate\.tryUpload\(([^;]*?)\)\)').firstMatch(src)?.group(1);
+      expect(call, contains('offline: _freshness.isStale(now)'));
+    });
+
+    test('hazard reports still queue: _report writes whatever the signal', () {
+      final src = File('lib/main.dart').readAsStringSync().replaceAll('\r\n', '\n');
+      final start = src.indexOf('Future<void> _report(');
+      final body = src.substring(start, src.indexOf('\n  }\n', start));
+      expect(body, contains('docRef.set('));
+      expect(body, isNot(contains('isStale')));
     });
   });
 }

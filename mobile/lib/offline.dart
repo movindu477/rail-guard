@@ -63,16 +63,45 @@ class PositionUploadGate {
     _uploadCount++;
   }
 
-  /// Convenience: if [shouldUpload] is true, calls [recordUpload] and returns true.
+  /// True, and recorded, if a position upload should go now. [fixAt] is when
+  /// the GPS fix was taken and [gpsOk] is false while the app knows of a GPS
+  /// problem: a fix that line_status.dart calls lost is never sent, because
+  /// the upload is stamped with server time and would show this train as
+  /// reporting live from where it was. The same rule, with the same
+  /// thresholds, makes the card and the bubble say POSITION LOST.
+  ///
+  /// Nor is anything sent while [offline] (the app's "No signal" rule,
+  /// [FeedFreshnessTracker.isStale]). Firestore would hold the write and send
+  /// it on reconnecting, stamped with the server time it lands: a position
+  /// minutes old, shown as current. Nobody needs where a train was; they need
+  /// where it is. Hazard reports are different and still queue: a hazard stays
+  /// true while it waits.
+  ///
+  /// A refused upload is not recorded, so the first good fix afterwards goes
+  /// at once.
   bool tryUpload({
     required double lat,
     required double lon,
     required DateTime now,
+    required DateTime? fixAt,
+    required bool gpsOk,
+    required bool offline,
   }) {
+    if (offline) return false;
+    if (fixTrust(now: now, fixAt: fixAt, gpsOk: gpsOk) == FixTrust.lost) return false;
     if (!shouldUpload(lat: lat, lon: lon, now: now)) return false;
     recordUpload(lat: lat, lon: lon, now: now);
     return true;
   }
+}
+
+/// How old the fix was when it was uploaded, in ms: `fix_age_ms` in
+/// train_position. A duration measured on one clock, so it is right even on a
+/// phone whose clock is hours out; the upload's own time is the server's.
+/// A receiver's position age is (its now - timestamp) + fix_age_ms.
+int fixAgeMs({required DateTime now, required DateTime fixAt}) {
+  final ms = now.difference(fixAt).inMilliseconds;
+  return ms < 0 ? 0 : ms;
 }
 
 /// Formats a stale age duration for the persistent offline banner:
