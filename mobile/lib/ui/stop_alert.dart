@@ -1,6 +1,10 @@
 // STOP tier: takes over the whole screen until the driver acknowledges.
 // Acknowledging silences the alarm and drops back to the status card; it does
 // not clear the hazard (only "Mark as cleared" does).
+//
+// By day the screen is filled red. At night it still fills the screen but stops
+// being a light source: a dark background, a thick red border, and a large
+// BRAKE NOW in white, since the red fill no longer says it.
 
 import 'package:flutter/material.dart';
 
@@ -28,100 +32,143 @@ class StopAlert extends StatelessWidget {
     final h = warning.hazard;
     final t = typeInfo(h.objectType);
     final time = h.time;
+    final night = p.dark;
     final words = TextStyle(
       fontFamily: defaultFontFamily,
       fontWeight: FontWeight.w500,
-      color: p.onDanger,
+      color: night ? p.text : p.onDanger,
       fontFamilyFallback: scriptFontFallbacks,
     );
     return Material(
-      color: p.danger,
-      child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
-          child: Column(
-            children: [
-              if (simulated)
-                Text(
-                  'SIMULATED GPS  ·  demo',
-                  style: words.copyWith(
-                    fontSize: 12,
-                    letterSpacing: 1.5,
-                    color: p.soft(p.onDanger, 0.8),
+      key: const Key('stop-alert'),
+      color: night ? p.bg : p.danger,
+      child: Container(
+        key: const Key('stop-alert-frame'),
+        decoration: night
+            ? BoxDecoration(border: Border.all(color: p.danger, width: stopNightBorderWidth))
+            : null,
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
+            child: Column(
+              children: [
+                if (simulated)
+                  Text(
+                    'SIMULATED GPS  ·  demo',
+                    style: words.copyWith(
+                      fontSize: 12,
+                      letterSpacing: 1.5,
+                      color: p.soft(p.onDanger, 0.8),
+                    ),
                   ),
-                ),
-              const Spacer(),
-              // Hazard icon in a circle, with a soft ring. The circle and the button
-              // are card-coloured: at night dark on red, not a white glare.
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: p.onDanger.withValues(alpha: 0.2),
-                ),
-                child: Container(
-                  width: 104,
-                  height: 104,
-                  decoration: BoxDecoration(shape: BoxShape.circle, color: p.surface),
-                  child: Icon(t.icon, size: 56, color: p.danger),
-                ),
-              ),
-              const SizedBox(height: 18),
-              Text(
-                h.blocked ? l10n.stopLineBlocked : l10n.stopNearLine,
-                textAlign: TextAlign.center,
-                style: words.copyWith(fontSize: 22, fontWeight: FontWeight.w600, letterSpacing: 1),
-              ),
-              Text(localizedHazardType(l10n, h.objectType), style: words.copyWith(fontSize: 16)),
-              const SizedBox(height: 24),
-              Text(
-                formatDistance(warning.distanceM),
-                style: words.copyWith(fontSize: 60, fontWeight: FontWeight.w700, height: 1),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                warning.alongTrack
-                    ? l10n.stopAlongLine
-                    : (warning.onAnotherLine
-                        ? 'ON ANOTHER LINE'
-                        : (warning.headingKnown ? l10n.stopAhead : l10n.stopDirectionUnknown)),
-                style: words.copyWith(fontSize: 16, fontWeight: FontWeight.w600, letterSpacing: 1.5),
-              ),
-              const SizedBox(height: 24),
-              if (time != null)
-                Text('Reported ${ago(time, DateTime.now())}', style: words.copyWith(fontSize: 15)),
-              Text(
-                reporterText(h),
-                textAlign: TextAlign.center,
-                style: words.copyWith(fontSize: 13, color: p.soft(p.onDanger)),
-              ),
-              const Spacer(),
-              SizedBox(
-                width: double.infinity,
-                height: 60,
-                child: FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: p.surface,
-                    foregroundColor: p.dangerInk,
-                    shape: const StadiumBorder(),
-                  ),
-                  onPressed: onAcknowledge,
-                  child: Text(
-                    l10n.btnAcknowledge,
-                    style: const TextStyle(
-                      fontFamily: defaultFontFamily,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 1,
-                      fontFamilyFallback: scriptFontFallbacks,
+                // Between the top and the button. Too tall for a small screen (the night
+                // headline and frame take room): scaled down whole, never cut off.
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, box) => Center(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: SizedBox(
+                          width: box.maxWidth,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              // Hazard icon in a circle, with a soft ring. The circle and the button
+                              // are card-coloured: at night dark, not a white glare.
+                              Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: p.onDanger.withValues(alpha: 0.2),
+                                ),
+                                child: Container(
+                                  width: 104,
+                                  height: 104,
+                                  decoration: BoxDecoration(shape: BoxShape.circle, color: p.surface),
+                                  child: Icon(t.icon, size: 56, color: p.danger),
+                                ),
+                              ),
+                              const SizedBox(height: 18),
+                              if (night)
+                                Text(
+                                  l10n.stopHeadline,
+                                  key: const Key('stop-headline'),
+                                  textAlign: TextAlign.center,
+                                  style: words.copyWith(
+                                    fontSize: 46,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 1.5,
+                                    height: 1.1,
+                                    color: p.onDanger,
+                                  ),
+                                ),
+                              Text(
+                                h.blocked ? l10n.stopLineBlocked : l10n.stopNearLine,
+                                textAlign: TextAlign.center,
+                                style: words.copyWith(fontSize: 22, fontWeight: FontWeight.w600, letterSpacing: 1),
+                              ),
+                              Text(localizedHazardType(l10n, h.objectType), style: words.copyWith(fontSize: 16)),
+                              const SizedBox(height: 24),
+                              Text(
+                                formatDistance(warning.distanceM),
+                                style: words.copyWith(fontSize: 60, fontWeight: FontWeight.w700, height: 1),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                warning.alongTrack
+                                    ? l10n.stopAlongLine
+                                    : (warning.onAnotherLine
+                                        ? 'ON ANOTHER LINE'
+                                        : (warning.headingKnown ? l10n.stopAhead : l10n.stopDirectionUnknown)),
+                                style: words.copyWith(fontSize: 16, fontWeight: FontWeight.w600, letterSpacing: 1.5),
+                              ),
+                              const SizedBox(height: 24),
+                              if (time != null)
+                                Text('Reported ${ago(time, DateTime.now())}', style: words.copyWith(fontSize: 15)),
+                              Text(
+                                reporterText(h),
+                                textAlign: TextAlign.center,
+                                style: words.copyWith(fontSize: 13, color: p.soft(p.onDanger)),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ],
+                SizedBox(
+                  width: double.infinity,
+                  height: 60,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: night ? p.surfaceHigh : p.surface,
+                      foregroundColor: night ? p.text : p.dangerInk,
+                      shape: night
+                          ? StadiumBorder(side: BorderSide(color: p.danger, width: 2))
+                          : const StadiumBorder(),
+                    ),
+                    onPressed: onAcknowledge,
+                    child: Text(
+                      l10n.btnAcknowledge,
+                      style: const TextStyle(
+                        fontFamily: defaultFontFamily,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 1,
+                        fontFamilyFallback: scriptFontFallbacks,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 }
+
+/// The red frame of the night STOP screen, in logical pixels.
+const double stopNightBorderWidth = 14;
