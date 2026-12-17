@@ -2,7 +2,7 @@
 
     python tools/publish_test_hazard.py camera --near-unit unit-02 --distance 200
     python tools/publish_test_hazard.py near   --near-unit unit-02 --distance 700
-    python tools/publish_test_hazard.py demo   --route mobile/assets/demo_route_corridor.json
+    python tools/publish_test_hazard.py demo   --route mobile/assets/demo_route_corridor.json [--start-in 2]
     python tools/publish_test_hazard.py list
     python tools/publish_test_hazard.py delete <doc_id> [<doc_id> ...]
     python tools/publish_test_hazard.py delete --all
@@ -19,6 +19,13 @@ demo    A camera record at a demo route's own "hazard" point, for the sim build
         (--dart-define=RAILGUARD_SIM=true). The sim never uploads
         train_position, so the hazard is placed from the route file, facing
         the way the route runs. File it before starting the drive.
+
+        The app ignores a hazard 30 minutes after it was filed, so a demo
+        hazard filed too early is gone before the drive reaches it (it cost a
+        whole run on 2026-12-17). demo prints when to slide Start by, and
+        refuses to file at all if --start-in (minutes until you slide Start)
+        leaves less than DEMO_WATCH_S of BRAKE NOW before the hazard expires.
+        list marks hazards the app already ignores.
 
 The hazard is placed --distance metres from the phone's last train_position
 (north by default, --bearing to change it). A phone standing still has no
@@ -56,6 +63,13 @@ CAMERA_UNIT = "test-camera"
 DRIVER_UNIT = "test-driver"
 CAMERA_RANGE_M = 150.0  # how far ahead of its own train the pretend camera saw it
 MAX_POSITION_AGE_S = 60
+
+# The app's rules, copied here for the demo's timing; tests/test_publish_test_hazard.py
+# checks them against mobile/lib/warning.dart and mobile/lib/sim.dart.
+HAZARD_MAX_AGE_S = 30 * 60  # warning.dart hazardMaxAge: older reports are ignored
+BLOCKED_STOP_M = 1000.0  # warning.dart cautionRangeM: a blocked hazard is STOP within it
+SIM_CRUISE_MPS = 20.0  # sim.dart SimDrive.cruiseMps: the sim starts at this speed
+DEMO_WATCH_S = 5 * 60  # BRAKE NOW stays up at least this long, to watch and then delete
 
 
 def _db():
@@ -116,9 +130,30 @@ def publish(db, kind, unit, distance, bearing):
           f"from {unit} (position {age:.0f} s old), bearing {bearing:.0f}")
 
 
-def publish_demo(db, route_path):
+def demo_timing(route, filed_at, start_in_s=0.0):
+    """When a demo hazard filed at [filed_at] expires in the app, when the drive
+    reaches BRAKE NOW if Start is slid [start_in_s] later, and the latest Start
+    that still leaves DEMO_WATCH_S of BRAKE NOW. ok is False if it does not."""
+    expires = filed_at + dt.timedelta(seconds=HAZARD_MAX_AGE_S)
+    to_stop_s = max(0.0, route["hazard_distance_m"] - BLOCKED_STOP_M) / SIM_CRUISE_MPS
+    stop_at = filed_at + dt.timedelta(seconds=start_in_s + to_stop_s)
+    latest_start = expires - dt.timedelta(seconds=to_stop_s + DEMO_WATCH_S)
+    ok = stop_at + dt.timedelta(seconds=DEMO_WATCH_S) <= expires
+    return {"expires": expires, "to_stop_s": to_stop_s, "stop_at": stop_at,
+            "latest_start": latest_start, "ok": ok}
+
+
+def publish_demo(db, route_path, start_in_min=0.0):
     with open(route_path, encoding="utf-8") as f:
         r = json.load(f)
+    now = dt.datetime.now().astimezone()
+    timing = demo_timing(r, now, start_in_min * 60)
+    hhmm = lambda t: t.strftime("%H:%M")  # noqa: E731
+    if not timing["ok"]:
+        sys.exit(f"Not filed: sliding Start in {start_in_min:g} min reaches BRAKE NOW at "
+                 f"{hhmm(timing['stop_at'])}, but a hazard filed now is ignored by the app from "
+                 f"{hhmm(timing['expires'])}, leaving under {DEMO_WATCH_S // 60} min to watch it. "
+                 f"File it closer to the drive.")
     lat, lon = r["hazard"]
     rec = _camera_record(lat, lon, r["hazard_bearing"])
     rec[MARK] = True
@@ -126,18 +161,29 @@ def publish_demo(db, route_path):
     print(f"{ref.id}: camera ({rec['reported_by']}, {rec['severity']}) on the demo route "
           f"{r.get('corridor', '')}, {r['hazard_distance_m']:.0f} m from its start, "
           f"at {lat:.6f}, {lon:.6f}")
+    print(f"Slide Start by {hhmm(timing['latest_start'])}. BRAKE NOW comes about "
+          f"{timing['to_stop_s'] / 60:.0f} min after Start; the app ignores this hazard from "
+          f"{hhmm(timing['expires'])} (30 min after filing). Delete it once the train has "
+          f"stopped and it drives on.")
 
 
 def _tests(db):
     return list(db.collection("hazards").where(filter=firestore.FieldFilter(MARK, "==", True)).stream())
 
 
+def ignored_by_app(timestamp, now):
+    """True if the app no longer shows a hazard filed at [timestamp]."""
+    return timestamp is not None and (now - timestamp).total_seconds() > HAZARD_MAX_AGE_S
+
+
 def list_tests(db):
     docs = _tests(db)
+    now = dt.datetime.now(dt.timezone.utc)
     for d in docs:
         h = d.to_dict()
+        old = "  (older than 30 min: the app ignores it)" if ignored_by_app(h.get("timestamp"), now) else ""
         print(d.id, h.get("reported_by"), h.get("severity"), h.get("object_type"),
-              h.get("status"), h.get("timestamp"))
+              h.get("status"), h.get("timestamp"), old)
     print(f"{len(docs)} test hazard(s)")
 
 
@@ -165,6 +211,8 @@ def main():
         p.add_argument("--bearing", type=float, default=0.0, help="degrees from north")
     dm = sub.add_parser("demo")
     dm.add_argument("--route", required=True, help="a demo route file with a hazard point")
+    dm.add_argument("--start-in", type=float, default=0.0,
+                    help="minutes until you slide Start; refuses if the hazard would expire too soon")
     sub.add_parser("list")
     d = sub.add_parser("delete")
     d.add_argument("ids", nargs="*")
@@ -177,7 +225,7 @@ def main():
     if a.cmd in ("camera", "near"):
         publish(db, a.cmd, a.near_unit, a.distance, a.bearing)
     elif a.cmd == "demo":
-        publish_demo(db, a.route)
+        publish_demo(db, a.route, a.start_in)
     elif a.cmd == "list":
         list_tests(db)
     else:

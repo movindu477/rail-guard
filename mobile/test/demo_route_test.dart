@@ -37,7 +37,7 @@ void main() {
   /// Drives every point, 1 s apart as the sim does, and records what the
   /// driver would see at each: the corridor band (or null) and the alert level.
   List<(CorridorNotice?, AlertLevel?, String)> drive() {
-    final tracker = CorridorTracker(corridors);
+    final tracker = CorridorTracker(corridors, network: network); // as the app builds it
     final seen = <(CorridorNotice?, AlertLevel?, String)>[];
     var now = _t0;
     for (var i = 0; i < route.length; i++) {
@@ -47,7 +47,7 @@ void main() {
       final heading = i + 1 < route.length
           ? bearingDeg(lat, lon, next.$1, next.$2)
           : (bearingDeg(next.$1, next.$2, lat, lon));
-      final changes = tracker.update(network.snap(lat, lon, gpsAccuracyM: 5), now);
+      final changes = tracker.update(network.snap(lat, lon, gpsAccuracyM: 5), now, lat: lat, lon: lon);
       final ahead = hazardsAhead(
         lat: lat,
         lon: lon,
@@ -113,5 +113,25 @@ void main() {
     final stopPoint = (ch['start'] as num) + stopAt * sim.stepM;
     expect(stopPoint + stoppingM, lessThan((ch['hazard'] as num) - 100));
     expect(stopPoint, greaterThan(ch['corridor_start'] as num));
+  });
+  test('after the run, a fix back in Colombo clears the band at once', () {
+    final tracker = CorridorTracker(corridors, network: network);
+    var now = _t0;
+    final cutAt = (file['cut'] as Map)['after_index'] as int;
+    for (final (lat, lon) in route.take(cutAt)) {
+      now = now.add(const Duration(seconds: 1));
+      tracker.update(network.snap(lat, lon, gpsAccuracyM: 5), now, lat: lat, lon: lon);
+    }
+    expect(tracker.notice?.phase, CorridorPhase.inside);
+    tracker.update(null, now.add(const Duration(seconds: 1)), lat: 6.91858, lon: 79.86123);
+    expect(tracker.notice, isNull);
+  });
+
+  test('switching duty in the demo build never swaps the simulated drive for the real GPS', () {
+    final src = File('lib/main.dart').readAsStringSync().replaceAll('\r\n', '\n');
+    final start = src.indexOf('Future<void> _restartGps() async {');
+    final body = src.substring(start, src.indexOf('\n  }\n', start));
+    expect(body.indexOf('if (simMode) return;'), greaterThan(0));
+    expect(body.indexOf('if (simMode) return;'), lessThan(body.indexOf('_gpsSub?.cancel()')));
   });
 }

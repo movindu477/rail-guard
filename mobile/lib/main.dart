@@ -37,6 +37,7 @@ import 'speech.dart';
 import 'trains.dart';
 import 'ui/login.dart';
 import 'ui/corridor_band.dart';
+import 'ui/report_rail.dart';
 import 'ui/markers.dart';
 import 'ui/palette.dart';
 import 'ui/register.dart';
@@ -237,7 +238,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Palette? _mapPalette; // what _rail and the pins were last drawn in
   RailNetwork? _railNetwork;
   TrackPosition? _prevTrackPos;
-  CorridorTracker? _corridors; // elephant corridors; null until loaded
+  List<ElephantCorridor>? _corridorList; // loaded from the asset bundle
+  CorridorTracker? _corridors; // built once the corridors and the track are both loaded
   TravelDirection _travelDir = TravelDirection.unknown;
   bool _follow = true; // keep the train in view
   bool _centred = false; // camera moved to the first fix yet
@@ -877,9 +879,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final net = _railNetwork;
     if (net != null && pos != null) {
       final curPos = net.snap(pos.latitude, pos.longitude, gpsAccuracyM: pos.accuracy);
-      // Silent: only what the band shows changes. Null (off every track) keeps
-      // each phase, as losing the track inside a corridor is not leaving it.
-      _corridors?.update(curPos, now);
+      // Silent: only what the band shows changes. The fix itself goes too, so
+      // a position far from a corridor drops it at once, however it got there.
+      final list = _corridorList;
+      if (_corridors == null && list != null) _corridors = CorridorTracker(list, network: net);
+      _corridors?.update(curPos, now, lat: pos.latitude, lon: pos.longitude);
       if (curPos != null) {
         if (_prevTrackPos != null && _prevTrackPos!.routeId == curPos.routeId) {
           final diff = curPos.chainageM - _prevTrackPos!.chainageM;
@@ -1325,7 +1329,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _loadCorridors() async {
     final corridors = await loadCorridors();
     if (!mounted) return;
-    setState(() => _corridors = CorridorTracker(corridors));
+    setState(() => _corridorList = corridors);
   }
 
   Set<Polyline> _railPolylines(Palette p) => {
@@ -1534,8 +1538,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     child: Align(
                       alignment: const Alignment(-1, -0.55),
                       child: Padding(
-                        padding: const EdgeInsets.only(left: 12),
-                        child: _quickReportRail(),
+                        padding: const EdgeInsets.only(left: 12, top: 4, bottom: 4),
+                        // Fits whatever height is left: one column, two, or
+                        // scaled down. All four buttons always reachable.
+                        child: ReportRail(onReport: _saving ? null : (t) => _report(type: t)),
                       ),
                     ),
                   ),
@@ -1664,6 +1670,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// Restarts the position stream so new duty settings take effect: a running
   /// stream keeps the settings it was created with.
   Future<void> _restartGps() async {
+    // The demo build's positions come from the simulated drive; switching duty
+    // must not swap them for the real GPS.
+    if (simMode) return;
     await _gpsSub?.cancel();
     _gpsSub = null;
     await _startGps();
@@ -2195,63 +2204,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   /// Quick report: one tap on a type goes straight to the severity choice.
-  Widget _quickReportRail() {
-    final p = _p;
-    final l10n = AppLocalizations.of(context)!;
-    return Container(
-      width: 74,
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      decoration: BoxDecoration(
-        color: p.surface,
-        borderRadius: BorderRadius.circular(22),
-        border: p.cardEdge,
-        boxShadow: p.cardShadow,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                l10n.btnReport,
-                maxLines: 1,
-                style: TextStyle(
-                  fontSize: 9,
-                  letterSpacing: 0.6,
-                  color: p.textDim,
-                  fontFamilyFallback: scriptFontFallbacks,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 4),
-          for (final t in hazardTypes)
-            InkWell(
-              borderRadius: BorderRadius.circular(14),
-              onTap: _saving ? null : () => _report(type: t),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 3),
-                child: Column(
-                  children: [
-                    iconCircle(t.icon, p.typeColour(t.id), size: 40),
-                    const SizedBox(height: 4),
-                    Text(
-                      localizedHazardType(l10n, t.id),
-                      style: p.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
   Widget _approachingTrainBanner(OtherTrain t, TrainConflictInfo c) {
     final p = _p;
     return InkWell(

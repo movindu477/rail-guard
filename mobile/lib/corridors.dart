@@ -14,6 +14,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart' show AssetBundle, rootBundle;
 
 import 'track.dart';
+import 'warning.dart' show distanceM;
 
 /// Registered in pubspec.yaml. Read through the asset bundle, as the app does;
 /// a file path works under `flutter test` and never on a phone.
@@ -166,14 +167,45 @@ const double corridorLeftM = 500;
 /// this is a station loop, or a fix that snapped to the wrong track.
 const Duration corridorElsewhereAfter = Duration(seconds: 30);
 
+/// A fix farther than this in a straight line from every part of a corridor is
+/// neither approaching it (that is measured along the track, which is never
+/// shorter) nor inside it. The corridor is dropped at once, whatever came
+/// before: a position that jumps 250 km must not leave the band behind.
+const double corridorFarM = corridorApproachM + 500;
+
+/// Spacing of the points a corridor is measured against for [corridorFarM].
+const double corridorSampleM = 100;
+
 /// Follows the train against every corridor whose place is known. One per
 /// train; call [update] with each fix.
 class CorridorTracker {
-  CorridorTracker(Iterable<ElephantCorridor> corridors)
+  /// With [network], each corridor's track is known, so a fix far from it
+  /// drops it at once ([corridorFarM]). The app always passes one.
+  CorridorTracker(Iterable<ElephantCorridor> corridors, {RailNetwork? network})
       : _watches = [
           for (final c in corridors)
-            if (c.range case final r?) _Watch(c, r),
+            if (c.range case final r?) _Watch(c, r, _samples(network, r)),
         ];
+
+  static List<(double, double)> _samples(RailNetwork? network, (String, double, double) range) {
+    final (route, start, end) = range;
+    final pts = network?.routes[route]?.points;
+    if (pts == null || pts.length < 2) return const [];
+    final out = <(double, double)>[];
+    var i = 0;
+    for (var m = start; ; m += corridorSampleM) {
+      final at = m > end ? end : m;
+      while (i < pts.length - 2 && pts[i + 1].chainageM < at) {
+        i++;
+      }
+      final a = pts[i], b = pts[i + 1];
+      final span = b.chainageM - a.chainageM;
+      final t = span <= 0 ? 0.0 : ((at - a.chainageM) / span).clamp(0.0, 1.0);
+      out.add((a.lat + t * (b.lat - a.lat), a.lon + t * (b.lon - a.lon)));
+      if (at >= end) break;
+    }
+    return out;
+  }
 
   final List<_Watch> _watches;
 
@@ -203,15 +235,20 @@ class CorridorTracker {
     return CorridorPhase.away;
   }
 
-  /// What this fix changed, usually nothing. [position] is null when there is
-  /// no fix or it is not on a track: every phase is then kept, because losing
-  /// GPS inside a corridor is not leaving it.
-  List<CorridorChange> update(TrackPosition? position, DateTime now) {
-    if (position == null) return const [];
+  /// What this fix changed, usually nothing.
+  ///
+  /// [lat], [lon]: the fix itself, null when there is none. Far from a
+  /// corridor ([corridorFarM]) it drops that corridor at once.
+  ///
+  /// [position]: the fix on the track, null when there is no fix or it is not
+  /// on a track. Near a corridor, every phase is then kept, because losing GPS
+  /// inside a corridor is not leaving it; but no distance is given, as there
+  /// is no fix on the corridor's line to measure from.
+  List<CorridorChange> update(TrackPosition? position, DateTime now, {double? lat, double? lon}) {
     final changes = <CorridorChange>[];
     for (final w in _watches) {
       final before = w.phase;
-      w.update(position, now);
+      w.update(position, now, lat: lat, lon: lon);
       if (w.phase != before) changes.add(CorridorChange(w.corridor, before, w.phase));
     }
     return changes;
@@ -219,10 +256,12 @@ class CorridorTracker {
 }
 
 class _Watch {
-  _Watch(this.corridor, this._range);
+  _Watch(this.corridor, this._range, this._samples);
 
   final ElephantCorridor corridor;
   final (String, double, double) _range;
+  final List<(double, double)> _samples; // along its track; empty without a network
+  bool _measured = false; // this update's fix was on the corridor's line
 
   CorridorPhase phase = CorridorPhase.away;
   double? _gap; // last signed distance: < 0 before, 0 inside, > 0 beyond
@@ -243,9 +282,9 @@ class _Watch {
   CorridorNotice? get notice {
     switch (phase) {
       case CorridorPhase.approaching:
-        return CorridorNotice(corridor, phase, _gap?.abs());
+        return CorridorNotice(corridor, phase, _measured ? _gap?.abs() : null);
       case CorridorPhase.inside:
-        final m = _chainage;
+        final m = _measured ? _chainage : null;
         final (_, start, end) = _range;
         final ahead = m == null || _heading == 0 ? null : (_heading > 0 ? end - m : m - start);
         return CorridorNotice(corridor, phase, ahead == null ? null : (ahead < 0 ? 0 : ahead));
@@ -271,7 +310,25 @@ class _Watch {
     }
   }
 
-  void update(TrackPosition position, DateTime now) {
+  bool _far(double lat, double lon) {
+    if (_samples.isEmpty) return false;
+    for (final (a, b) in _samples) {
+      if (distanceM(lat, lon, a, b) <= corridorFarM) return false;
+    }
+    return true;
+  }
+
+  void update(TrackPosition? position, DateTime now, {double? lat, double? lon}) {
+    _measured = false;
+    if (lat != null && lon != null && _far(lat, lon)) {
+      // Nowhere near it, so not in it or coming to it, however it got there.
+      phase = CorridorPhase.away;
+      _gap = _chainage = _anchor = _elsewhereSince = null;
+      _heading = 0;
+      _nearest = _farthest = 0;
+      return;
+    }
+    if (position == null) return; // no fix, or off the track nearby: keep the phase
     final (route, start, end) = _range;
     // Any candidate track counts: two parallel tracks are one line.
     final here = position.candidateForRoute(route);
@@ -288,6 +345,7 @@ class _Watch {
 
     final m = here.chainageM;
     _chainage = m;
+    _measured = true;
     final gap = m < start ? m - start : (m > end ? m - end : 0.0);
     final distance = gap.abs();
     final last = _gap;

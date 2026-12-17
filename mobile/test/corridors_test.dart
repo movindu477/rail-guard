@@ -299,6 +299,77 @@ void main() {
       // Entering at Kantale heading for Gal Oya: the whole 11.4 km is ahead.
       expect(notices['first inside'], closeTo(11400, 300));
     });
+
+    group('a jump never leaves the band behind', () {
+      // Into Welikanda on the real track, the way the app feeds it: the snapped
+      // position and the fix itself, 3 s apart.
+      (CorridorTracker, DateTime) intoWelikanda() {
+        final t = CorridorTracker(all, network: network);
+        var now = _t0;
+        for (final p in network.routes['r17']!.points) {
+          if (p.chainageM < 48000 || p.chainageM > 60000) continue;
+          now = now.add(const Duration(seconds: 3));
+          t.update(network.snap(p.lat, p.lon, gpsAccuracyM: 5), now, lat: p.lat, lon: p.lon);
+        }
+        expect(t.notice?.corridor.id, 'welikanda');
+        expect(t.notice?.phase, CorridorPhase.inside);
+        expect(t.notice?.metres, isNotNull);
+        return (t, now);
+      }
+
+      test('to Colombo, off every track: gone on the first fix', () {
+        final (t, now) = intoWelikanda();
+        const lat = 6.91858, lon = 79.86123; // the phone's real fix in the demo run
+        final snapped = network.snap(lat, lon, gpsAccuracyM: 10);
+        expect(snapped, isNull, reason: 'this fix is off every track');
+        final changes = t.update(snapped, now.add(const Duration(seconds: 1)), lat: lat, lon: lon);
+        expect(t.notice, isNull);
+        expect(t.phaseOf('welikanda'), CorridorPhase.away);
+        expect(changes.map((c) => '${c.corridor.id} ${c.to.name}'), ['welikanda away']);
+      });
+
+      test('to another line far away, on a track: gone on the first fix, no 30 s grace', () {
+        final (t, now) = intoWelikanda();
+        final far = network.routes['r16']!.points.first; // the Maho end, far from Welikanda
+        final snapped = network.snap(far.lat, far.lon, gpsAccuracyM: 5);
+        expect(snapped, isNotNull);
+        t.update(snapped, now.add(const Duration(seconds: 1)), lat: far.lat, lon: far.lon);
+        expect(t.notice, isNull);
+      });
+
+      test('no fix at all inside: the corridor stays, with no distance', () {
+        final (t, now) = intoWelikanda();
+        t.update(null, now.add(const Duration(seconds: 1)));
+        expect(t.notice?.phase, CorridorPhase.inside);
+        expect(t.notice?.metres, isNull, reason: 'no fix to measure from');
+      });
+
+      test('a fix off the track but close to it: kept, with no distance', () {
+        final (t, now) = intoWelikanda();
+        final on = network.routes['r17']!.points.lastWhere((p) => p.chainageM < 58000);
+        final lat = on.lat + 300 / 111320; // 300 m north of the track
+        final snapped = network.snap(lat, on.lon, gpsAccuracyM: 5);
+        expect(snapped?.candidateForRoute('r17'), isNull, reason: 'not on the line');
+        t.update(snapped, now.add(const Duration(seconds: 1)), lat: lat, lon: on.lon);
+        expect(t.notice?.phase, CorridorPhase.inside);
+        expect(t.notice?.metres, isNull);
+      });
+
+      test('back on the line after the gap: the distance returns', () {
+        final (t, now) = intoWelikanda();
+        t.update(null, now.add(const Duration(seconds: 1)));
+        final p = network.routes['r17']!.points.firstWhere((p) => p.chainageM > 60100);
+        t.update(network.snap(p.lat, p.lon, gpsAccuracyM: 5), now.add(const Duration(seconds: 2)),
+            lat: p.lat, lon: p.lon);
+        expect(t.notice?.metres, closeTo(66887 - p.chainageM, 5));
+      });
+
+      test('the app gives the tracker the network and the fix', () {
+        final src = File('lib/main.dart').readAsStringSync();
+        expect(src, contains('CorridorTracker(list, network: net)'));
+        expect(src, contains('_corridors?.update(curPos, now, lat: pos.latitude, lon: pos.longitude)'));
+      });
+    });
   });
 
   group('range', () {
