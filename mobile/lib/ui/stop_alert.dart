@@ -7,6 +7,7 @@
 // BRAKE NOW in white, since the red fill no longer says it.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 
 import '../l10n/app_localizations.dart';
 import '../locale_store.dart';
@@ -39,7 +40,7 @@ class StopAlert extends StatelessWidget {
       color: night ? p.text : p.onDanger,
       fontFamilyFallback: scriptFontFallbacks,
     );
-    return Material(
+    final screen = Material(
       key: const Key('stop-alert'),
       color: night ? p.bg : p.danger,
       child: Container(
@@ -167,8 +168,20 @@ class StopAlert extends StatelessWidget {
         ),
       ),
     );
+    // The status bar is see-through here, with no scrim: by default Android
+    // darkens it, which put a dark red band over the top edge of the frame.
+    return AnnotatedRegion<SystemUiOverlayStyle>(value: stopStatusBar, child: screen);
   }
 }
 
 /// The red frame of the night STOP screen, in logical pixels.
 const double stopNightBorderWidth = 14;
+
+/// The STOP screen's status bar: clear, with light icons on the red by day and
+/// the dark by night. No contrast scrim, so the frame meets the top edge.
+const stopStatusBar = SystemUiOverlayStyle(
+  statusBarColor: Colors.transparent,
+  statusBarIconBrightness: Brightness.light, // Android: light icons
+  statusBarBrightness: Brightness.dark, // iOS: the same, said the other way
+  systemStatusBarContrastEnforced: false,
+);

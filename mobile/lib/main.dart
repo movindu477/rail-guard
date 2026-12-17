@@ -1878,7 +1878,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final pos = _pos;
     final train = driver.trainNo.isEmpty ? unitId : '${driver.trainLabel}  ·  $unitId';
     final subtitle = simMode
-        ? 'Simulated GPS'
+        ? simLabel(_sim?.skippedM)
         : pos == null || _fixTrust(DateTime.now()) == FixTrust.lost
         ? '$train  ·  no GPS fix'
         : '$train  ·  GPS ±${pos.accuracy.toStringAsFixed(0)} m';
@@ -2387,7 +2387,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final pos = _pos;
     final trust = _fixTrust(DateTime.now());
     final (dot, label) = simMode
-        ? (p.blue, 'Simulated GPS')
+        ? (p.blue, simLabel(_sim?.skippedM))
         : switch (trust) {
             FixTrust.live => (p.live, 'GPS live'),
             FixTrust.old => (p.warn, 'GPS position old'),

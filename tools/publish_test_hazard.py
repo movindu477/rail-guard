@@ -2,6 +2,7 @@
 
     python tools/publish_test_hazard.py camera --near-unit unit-02 --distance 200
     python tools/publish_test_hazard.py near   --near-unit unit-02 --distance 700
+    python tools/publish_test_hazard.py demo   --route mobile/assets/demo_route_corridor.json
     python tools/publish_test_hazard.py list
     python tools/publish_test_hazard.py delete <doc_id> [<doc_id> ...]
     python tools/publish_test_hazard.py delete --all
@@ -13,6 +14,11 @@ camera  The record the camera pipeline writes on BRAKE NOW, built by the
 near    The record the app's Report button writes for "near the line":
         reported_by 'driver', severity 'near'. The only source of CAUTION
         (400 m to 1 km).
+
+demo    A camera record at a demo route's own "hazard" point, for the sim build
+        (--dart-define=RAILGUARD_SIM=true). The sim never uploads
+        train_position, so the hazard is placed from the route file, facing
+        the way the route runs. File it before starting the drive.
 
 The hazard is placed --distance metres from the phone's last train_position
 (north by default, --bearing to change it). A phone standing still has no
@@ -32,6 +38,7 @@ repository). The key itself is never printed.
 """
 
 import argparse
+import json
 import datetime as dt
 import os
 import sys
@@ -109,6 +116,18 @@ def publish(db, kind, unit, distance, bearing):
           f"from {unit} (position {age:.0f} s old), bearing {bearing:.0f}")
 
 
+def publish_demo(db, route_path):
+    with open(route_path, encoding="utf-8") as f:
+        r = json.load(f)
+    lat, lon = r["hazard"]
+    rec = _camera_record(lat, lon, r["hazard_bearing"])
+    rec[MARK] = True
+    _, ref = db.collection("hazards").add(rec)
+    print(f"{ref.id}: camera ({rec['reported_by']}, {rec['severity']}) on the demo route "
+          f"{r.get('corridor', '')}, {r['hazard_distance_m']:.0f} m from its start, "
+          f"at {lat:.6f}, {lon:.6f}")
+
+
 def _tests(db):
     return list(db.collection("hazards").where(filter=firestore.FieldFilter(MARK, "==", True)).stream())
 
@@ -144,6 +163,8 @@ def main():
         p.add_argument("--near-unit", required=True, help="the phone's unit id")
         p.add_argument("--distance", type=float, required=True, help="metres from the phone")
         p.add_argument("--bearing", type=float, default=0.0, help="degrees from north")
+    dm = sub.add_parser("demo")
+    dm.add_argument("--route", required=True, help="a demo route file with a hazard point")
     sub.add_parser("list")
     d = sub.add_parser("delete")
     d.add_argument("ids", nargs="*")
@@ -155,6 +176,8 @@ def main():
     db = _db()
     if a.cmd in ("camera", "near"):
         publish(db, a.cmd, a.near_unit, a.distance, a.bearing)
+    elif a.cmd == "demo":
+        publish_demo(db, a.route)
     elif a.cmd == "list":
         list_tests(db)
     else:

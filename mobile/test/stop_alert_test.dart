@@ -3,6 +3,7 @@
 // BRAKE NOW in white.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:railguard_app/l10n/app_localizations.dart';
 import 'package:railguard_app/ui/palette.dart';
@@ -69,6 +70,20 @@ void main() {
     final bg = button.style!.backgroundColor!.resolve({});
     expect(_lum(bg!), lessThan(0.05));
   });
+
+  for (final night in [false, true]) {
+    testWidgets('status bar clear, no scrim, light icons (${night ? 'night' : 'day'})', (tester) async {
+      await tester.pumpWidget(_stop(night: night));
+      final region = tester.widget<AnnotatedRegion<SystemUiOverlayStyle>>(find
+          .descendant(of: find.byType(StopAlert), matching: find.byType(AnnotatedRegion<SystemUiOverlayStyle>))
+          .first);
+      expect(region.value.statusBarColor, Colors.transparent);
+      expect(region.value.systemStatusBarContrastEnforced, isFalse);
+      expect(region.value.statusBarIconBrightness, Brightness.light);
+      // And it covers the whole STOP screen, so it is what sits under the bar.
+      expect(tester.getRect(find.byWidget(region)), tester.getRect(find.byType(StopAlert)));
+    });
+  }
 
   testWidgets('day: unchanged, filled red, no frame, no extra headline', (tester) async {
     await tester.pumpWidget(_stop(night: false));
