@@ -15,7 +15,7 @@ import time
 
 import cv2
 
-from railguard.camera.capture import open_camera
+from railguard.camera.capture import open_camera_with_info
 from railguard.config import PipelineConfig
 from railguard.pipeline import RailGuardPipeline
 from railguard.ui.overlay import draw
@@ -42,6 +42,8 @@ class Runner:
         self._last_frame_at = None
         self._events = []          # (timestamp, text), newest last
         self._publisher = None
+        # What was actually opened: name, USB id, size, format. None until open.
+        self.camera_info = None
 
     # ---------------------------------------------------------------- events
 
@@ -68,6 +70,7 @@ class Runner:
         self._fps = 0.0
         self._started_at = None
         self._last_frame_at = None
+        self.camera_info = None
         self.settings = dict(camera=camera, width=width, height=height, calib=calib,
                              unit_id=unit_id, publish=publish, speed_kmh=speed_kmh)
         self._thread = threading.Thread(target=self._run, daemon=True)
@@ -89,9 +92,13 @@ class Runner:
         for attempt in range(retries):
             with self.camera_lock:
                 try:
-                    return open_camera(index, width, height)
+                    cap, info = open_camera_with_info(index, width, height)
+                    self.camera_info = info
+                    return cap
                 except RuntimeError as e:
                     last_err = e
+                    if "not the ELP" in str(e):
+                        break   # the wrong camera stays wrong: no point retrying
             if attempt + 1 < retries:
                 time.sleep(0.5)
         raise last_err
@@ -115,7 +122,9 @@ class Runner:
             w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
             h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
             fx = cfg.focal_px(w)
-            self._log(f"ready - camera {s['camera']}, {w}x{h}, fx {fx:.0f}")
+            c = self.camera_info or {}
+            self._log(f"ready - camera {s['camera']}: {c.get('name')} (usb {c.get('usb_id')}), "
+                      f"{w}x{h} {c.get('fourcc')}, fx {fx:.0f}")
         except Exception as e:                      # noqa: BLE001
             self.state, self.message = "error", str(e)
             self._log(f"ERROR: {e}")
@@ -234,5 +243,7 @@ class Runner:
                     publishing=bool(self.settings.get("publish")),
                     # Why the last BRAKE NOW was not sent to other trains, or None.
                     publisher_refusal=self._publisher.refusal if self._publisher else None,
-                    camera=self.settings.get("camera"))
+                    camera=self.settings.get("camera"),
+                    # The device itself, so a run on the wrong lens is visible.
+                    camera_device=self.camera_info)
         return data

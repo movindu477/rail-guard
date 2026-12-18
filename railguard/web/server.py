@@ -9,7 +9,8 @@ USB camera, and a page served over HTTPS from elsewhere is blocked by the
 browser from calling http://localhost. Running both locally avoids both
 problems and keeps the video off the network entirely.
 
-  GET  /api/cameras   camera indices that open, with their resolutions
+  GET  /api/cameras   camera indices that open, with their resolutions, device
+                      names and which one is the ELP
   POST /api/start     begin a run
   POST /api/stop      end it
   GET  /api/status    one snapshot: state, alert, counts, fps, calibration
@@ -31,6 +32,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
+from railguard.camera import devices
 from railguard.web.runner import Runner
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -75,6 +77,10 @@ def cameras(refresh: bool = False):
         now = time.monotonic()
         if not refresh and _cam_cache["cameras"] and (now - _cam_cache["at"]) < CAM_CACHE_TTL_S:
             return {"cameras": _cam_cache["cameras"]}
+        try:
+            named = {d["index"]: d for d in devices.list_video_devices()}
+        except RuntimeError:
+            named = {}      # unnamed: the run itself still refuses a non-ELP camera
         found = []
         for idx in range(4):
             cap = cv2.VideoCapture(idx, cv2.CAP_DSHOW)
@@ -90,7 +96,11 @@ def cameras(refresh: bool = False):
                 if (aw, ah) not in modes:
                     modes.append((aw, ah))
             cap.release()
-            found.append({"index": idx, "modes": [f"{w}x{h}" for w, h in modes]})
+            d = named.get(idx)
+            found.append({"index": idx, "modes": [f"{w}x{h}" for w, h in modes],
+                          "name": d["name"] if d else None,
+                          "usb_id": d["usb_id"] if d else None,
+                          "elp": bool(d and d["elp"])})
         _cam_cache["cameras"] = found
         _cam_cache["at"] = time.monotonic()
         return {"cameras": found}

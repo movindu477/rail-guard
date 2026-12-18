@@ -29,9 +29,20 @@ Three things that are easy to get wrong:
 fps, ahead of 720p at 23.7) and the most pixels across the rail gauge, which is
 what distance estimation is measured from. 4K runs at 1.5 fps and is not usable
 live.
+
+Frame rate in practice: 30.2 fps needs a short exposure. On auto exposure in a
+dim room (18 Dec 2026, indoors) the ELP stretches its exposure and delivers
+23.7 fps; at a fixed 1/64 s it is back to 30.2. Daylight on the track is far
+brighter, so auto is kept.
+
+**It must be the ELP.** The calibration belongs to the ELP's lens, so before
+anything is opened the index is checked against the ELP's USB id
+(railguard/camera/devices.py) and anything else is refused.
 """
 
 import cv2
+
+from railguard.camera import devices
 
 MJPG = cv2.VideoWriter.fourcc(*"MJPG")
 
@@ -42,8 +53,23 @@ def fourcc_str(value):
 
 
 def open_camera(index=1, width=1920, height=1080, backend=cv2.CAP_DSHOW,
-                require_mjpg=True, exposure="auto"):
-    """Opens the camera in MJPG at the given size.
+                require_mjpg=True, exposure="auto", require_elp=True):
+    """open_camera_with_info() without the description: just the capture."""
+    return open_camera_with_info(index, width, height, backend, require_mjpg,
+                                 exposure, require_elp)[0]
+
+
+def open_camera_with_info(index=1, width=1920, height=1080, backend=cv2.CAP_DSHOW,
+                          require_mjpg=True, exposure="auto", require_elp=True):
+    """Opens the camera in MJPG at the given size, and says what it opened.
+
+    Returns (capture, info). info is what a run should record: index, device
+    name, USB id, whether it is the ELP, and the size and pixel format actually
+    delivered.
+
+    With `require_elp` (the default), refuses (RuntimeError) before opening
+    anything if the camera at `index` is not the ELP, or if the cameras cannot
+    be listed: a camera nobody identified is not assumed to be the right one.
 
     Raises RuntimeError if the camera will not open, or if `require_mjpg` and
     the stream is not MJPG: silently falling back to YUY2 costs a factor of
@@ -58,6 +84,14 @@ def open_camera(index=1, width=1920, height=1080, backend=cv2.CAP_DSHOW,
     this was fixed. A camera that silently keeps the last script's settings is
     its own category of bug.
     """
+    if require_elp:
+        device = devices.check_is_elp(index, devices.list_video_devices())
+    else:
+        try:
+            device = next((d for d in devices.list_video_devices() if d["index"] == index), None)
+        except RuntimeError:
+            device = None
+
     cap = cv2.VideoCapture(index, backend)
     if not cap.isOpened():
         raise RuntimeError(f"Cannot open camera index {index}")
@@ -86,4 +120,11 @@ def open_camera(index=1, width=1920, height=1080, backend=cv2.CAP_DSHOW,
             "backend and that the frame size is set before the fourcc.")
     if (aw, ah) != (width, height):
         print(f"WARNING: asked for {width}x{height}, got {aw}x{ah}")
-    return cap
+    info = {
+        "index": index,
+        "name": device["name"] if device else None,
+        "usb_id": device["usb_id"] if device else None,
+        "elp": bool(device and device["elp"]),
+        "width": aw, "height": ah, "fourcc": got,
+    }
+    return cap, info

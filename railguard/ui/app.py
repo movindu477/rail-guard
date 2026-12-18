@@ -463,6 +463,8 @@ class MainWindow(QMainWindow):
         s = self.settings
         run_meta = {
             "timestamp": stamp, "camera": s.camera_index, "resolution": [w, h],
+            # The device itself (name, USB id, size, format): which lens these numbers came from.
+            "camera_device": getattr(self.worker, "camera_info", None),
             "calibrated": bool(s.calib_file), "calibration_file": s.calib_file,
             "fx": round(self._current_fx, 2) if self._current_fx else None,
             "distances": "calibrated" if s.calib_file else "ASSUMED focal length (uncalibrated)",

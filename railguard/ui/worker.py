@@ -10,7 +10,7 @@ import time
 from typing import Optional
 import cv2
 from PyQt5.QtCore import QThread, pyqtSignal
-from railguard.camera.capture import fourcc_str, open_camera
+from railguard.camera.capture import fourcc_str, open_camera_with_info
 from railguard.config import REPO_ROOT, PipelineConfig
 from railguard.core.alerts import BRAKE_NOW
 import railguard.pipeline as pipeline_mod
@@ -76,6 +76,7 @@ class PipelineWorker(QThread):
     def __init__(self, settings: RunSettings, parent=None):
         super().__init__(parent)
         self.settings = settings
+        self.camera_info = None   # set when the camera opens: name, USB id, size, format
         self._running = True
         self._ui_busy = False
         self._prev_alert = None
@@ -112,12 +113,15 @@ class PipelineWorker(QThread):
             self.log_event.emit(f"publishing failed to start — {e}")
             return None
     def _try_open_camera(self):
+        # Refuses anything but the ELP (railguard/camera/devices.py). What was
+        # opened is kept in camera_info for the run's metadata.
         s = self.settings
         try:
-            return open_camera(s.camera_index, s.width, s.height, require_mjpg=True)
+            cap, self.camera_info = open_camera_with_info(s.camera_index, s.width, s.height, require_mjpg=True)
+            return cap
         except RuntimeError as e:
             if "not MJPG" in str(e):
-                cap = open_camera(s.camera_index, s.width, s.height, require_mjpg=False)
+                cap, self.camera_info = open_camera_with_info(s.camera_index, s.width, s.height, require_mjpg=False)
                 self.log_event.emit(f"camera {s.camera_index} opened without MJPG (low frame rate)")
                 return cap
             raise

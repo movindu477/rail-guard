@@ -44,7 +44,11 @@ export default function StatusBoard({ status, backendError }) {
   }
 
   const camVal = camLost ? 'LOST' : live && s.fps != null ? `${Number(s.fps).toFixed(1)} fps` : '—'
-  const camSub = camLost ? 'stale feed' : live && s.width && s.height ? `${s.width}×${s.height}` : 'standby'
+  const dev = s.camera_device
+  const devName = dev ? (dev.elp ? 'ELP' : dev.name || 'unknown camera') : null
+  const camSub = camLost ? 'stale feed' : live && s.width && s.height
+    ? `${devName ? `${devName} · ` : ''}${s.width}×${s.height}${dev && dev.fourcc ? ` ${dev.fourcc}` : ''}`
+    : 'standby'
   const camCls = camLost ? 'val-warn' : ''
 
   const alertTileCls = isCaution ? 'tile-caution' : ''

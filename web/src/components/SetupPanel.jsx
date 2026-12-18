@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { brakingDistanceM, getCalibrations, getCameras } from '../api.js'
+import { cameraLabel, cameraOptions, defaultCameraKey } from '../cameraChoice.js'
 
 const UNIT_KEY = 'railguard.unit_id'
 
@@ -20,11 +21,9 @@ export default function SetupPanel({ status, backendError, onStart }) {
     setProbeError('')
     Promise.all([getCameras(refresh), getCalibrations()])
       .then(([camRes, calRes]) => {
-        const opts = (camRes.cameras || []).flatMap((c) =>
-          (c.modes || ['1280x720']).map((m) => ({ key: `${c.index}:${m}`, index: c.index, mode: m })),
-        )
+        const opts = cameraOptions(camRes.cameras)
         setCameras(opts)
-        if (opts.length) setCamChoice((p) => (opts.some((o) => o.key === p) ? p : opts[opts.length - 1].key))
+        setCamChoice((p) => defaultCameraKey(opts, p))
         const list = calRes.calibrations || []
         setCalibs(list)
         const pref = list.find((x) => x.name === 'elp_wide_measured.npz') || list[0]
@@ -82,9 +81,16 @@ export default function SetupPanel({ status, backendError, onStart }) {
           <label htmlFor="rg-cam">Camera</label>
           <select id="rg-cam" value={camChoice} onChange={(e) => setCamChoice(e.target.value)} disabled={isLoading || !cameras.length}>
             {!cameras.length && <option value="">{probing ? 'Probing cameras 0–3…' : 'No camera detected'}</option>}
-            {cameras.map((c) => <option key={c.key} value={c.key}>Camera {c.index} — {c.mode}</option>)}
+            {cameras.length > 0 && !camChoice && <option value="">Choose a camera — the ELP is not detected</option>}
+            {cameras.map((c) => <option key={c.key} value={c.key}>{cameraLabel(c)}</option>)}
           </select>
         </div>
+        {(() => {
+          const picked = cameras.find((c) => c.key === camChoice)
+          return picked && !picked.elp
+            ? <div className="notice notice-err">Not the ELP. Distances are calibrated for the ELP's lens; the backend will refuse to start on this camera.</div>
+            : null
+        })()}
 
         <div className="field-row">
           <label htmlFor="rg-cal">Calibration</label>
